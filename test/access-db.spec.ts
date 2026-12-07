@@ -4,17 +4,416 @@
 // Use of this source code is governed by terms that can be
 // found in the LICENSE file in the root of this package.
 
-import { describe, expect, it } from 'vitest';
+import type { AccessRequest } from '@rljson/access-control';
+import { Db, DbHookRefusedError } from '@rljson/db';
+import type { Io } from '@rljson/io';
+import type { Json } from '@rljson/json';
+import { type Rljson, Route } from '@rljson/rljson';
+import { beforeEach, describe, expect, it } from 'vitest';
 
-import { AccessDb } from '../src/access-db.ts';
+import { AccessDb, type AccessDbOptions } from '../src/index.ts';
+
+import {
+  contexts,
+  createWorld,
+  documentsCfg,
+  insertRows,
+  isSetup,
+} from './world.ts';
 
 describe('AccessDb', () => {
-  it('greets with the greeting', () => {
-    expect(new AccessDb('Hi').greet('Ada')).toBe('Hi, Ada!');
+  let io: Io;
+  let db: Db;
+  let access: AccessDb;
+
+  const attach = (options: Partial<AccessDbOptions> = {}) =>
+    new AccessDb({
+      events: db.events,
+      io,
+      tables: {
+        documents: {
+          objectType: 'document',
+          ownerUnitOf: (r) => r.unit as string,
+        },
+        lines: {
+          objectType: 'document',
+          objectIdOf: (r) => r.documentId as string,
+          ownerUnitOf: (r) => r.unit as string,
+        },
+      },
+      isTrusted: isSetup,
+      ...options,
+    });
+
+  beforeEach(async () => {
+    ({ io, db } = await createWorld());
+    access = attach();
   });
 
-  it('example() greets with Hello', () => {
-    expect(AccessDb.example().greet('Ada')).toBe('Hello, Ada!');
-    expect(AccessDb.example({ greeting: 'Hey' }).greeting).toBe('Hey');
+  const ids = (data: Rljson, table = 'documents'): string[] =>
+    ((data[table] as unknown as { _data: Json[] })._data ?? [])
+      .map((r) => (r.id ?? r.documentId) as string)
+      .sort();
+
+  const readDocuments = async (context: object) =>
+    ids(
+      await db
+        .ioFor(context as never)
+        .readRows({ table: 'documents', where: {} }),
+    );
+
+  const dbOf = (context: object) =>
+    new Db(io, { events: db.events, context: context as never });
+
+  const line = (documentId: string, unit: string, text: string) => ({
+    documentId,
+    unit,
+    text,
+  });
+
+  describe('reads', () => {
+    it('keep only the objects the subject may read', async () => {
+      expect(await readDocuments(contexts.ada)).toEqual([
+        'd-north',
+        'd-north-1',
+        'd-south-shared',
+      ]);
+      expect(await readDocuments(contexts.bob)).toEqual([
+        'd-south',
+        'd-south-shared',
+      ]);
+      expect(await readDocuments(contexts.cy)).toEqual(['d-other']);
+      expect(await readDocuments(contexts.dan)).toEqual([
+        'd-north',
+        'd-north-1',
+        'd-south',
+        'd-south-shared',
+      ]);
+    });
+
+    it('filter the protected tables of a dump', async () => {
+      const dump = await db.ioFor(contexts.bob as never).dump();
+      expect(ids(dump)).toEqual(['d-south', 'd-south-shared']);
+      expect(ids(dump, 'roles')).toEqual(['editor', 'reader']);
+    });
+
+    it('pass the tables nobody protects unchecked', async () => {
+      await insertRows(db, 'notes', [line('d-north', 'north', 'a note')]);
+      const data = await db.ioFor({}).readRows({ table: 'notes', where: {} });
+      expect(ids(data, 'notes')).toEqual(['d-north']);
+    });
+
+    it('are refused without a subject', async () => {
+      await expect(readDocuments({})).rejects.toThrow(
+        'Hook "access" refused readRows on documents: the context names no user',
+      );
+      await expect(
+        readDocuments({ user: 1, unit: 'south', role: 'editor' }),
+      ).rejects.toThrow('user ada is no member of Unit south');
+    });
+
+    it('pass unchecked for a trusted context', async () => {
+      expect(await readDocuments({ service: 'setup' })).toHaveLength(5);
+    });
+
+    it('go through Db.get', async () => {
+      const { rljson } = await dbOf(contexts.cy).get(
+        Route.fromFlat('/documents'),
+        {},
+      );
+      expect(ids(rljson)).toEqual(['d-other']);
+    });
+  });
+
+  describe('writes', () => {
+    it('pass when the subject may write every object', async () => {
+      await insertRows(dbOf(contexts.ada), 'documents', [
+        { id: 'd-north-2', title: 'New', unit: 'north-1' },
+      ]);
+      expect(await readDocuments(contexts.ada)).toContain('d-north-2');
+    });
+
+    it('are refused with the reason of can()', async () => {
+      const error = await insertRows(dbOf(contexts.ada), 'documents', [
+        { id: 'd-south', title: 'Changed', unit: 'south' },
+      ]).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(DbHookRefusedError);
+      expect((error as DbHookRefusedError).reason).toBe(
+        'document d-south: role editor holds document.write, but no Scope ' +
+          'contains the Owner Unit south, and no release names the subject',
+      );
+      expect(await readDocuments(contexts.bob)).toEqual([
+        'd-south',
+        'd-south-shared',
+      ]);
+    });
+
+    it('are refused when a read release is all the subject has', async () => {
+      await expect(
+        insertRows(dbOf(contexts.ada), 'documents', [
+          { id: 'd-south-shared', title: 'Changed', unit: 'south' },
+        ]),
+      ).rejects.toThrow('document d-south-shared:');
+    });
+
+    it('are refused without a subject', async () => {
+      await expect(
+        db.ioFor({ user: 2 } as never).write({
+          data: {
+            documents: { _type: 'components', _data: [{ id: 'x' }] },
+          } as never,
+        }),
+      ).rejects.toThrow('the context names no Unit');
+    });
+
+    it('pass the tables nobody protects and new tables unchecked', async () => {
+      const ada = dbOf(contexts.ada);
+      await insertRows(ada, 'notes', [line('d-south', 'south', 'a note')]);
+      await ada.core.createTableWithInsertHistory({
+        ...documentsCfg,
+        key: 'documents2',
+      });
+      await db
+        .ioFor(contexts.ada as never)
+        .createOrExtendTable({ tableCfg: documentsCfg });
+    });
+
+    it('pass unchecked for a trusted context', async () => {
+      await insertRows(db, 'documents', [
+        { id: 'd-x', title: 'X', unit: 'nowhere' },
+      ]);
+    });
+
+    it('check a bulk of parts once at their parent', async () => {
+      const asked: string[] = [];
+      access.detach();
+      access = attach({
+        workflow: {
+          stateRules: (request: AccessRequest) => {
+            asked.push(request.object.id);
+            return undefined;
+          },
+        },
+      });
+
+      const lines = Array.from({ length: 1000 }, (_, i) =>
+        line('d-north', 'north', `line ${i}`),
+      );
+      await db.ioFor(contexts.ada as never).write({
+        data: { lines: { _type: 'components', _data: lines } } as never,
+      });
+      expect(asked).toEqual(['d-north']);
+
+      asked.length = 0;
+      const read = await db
+        .ioFor(contexts.ada as never)
+        .readRows({ table: 'lines', where: {} });
+      expect(ids(read, 'lines')).toHaveLength(1000);
+      expect(asked).toEqual(['d-north']);
+
+      await expect(
+        db.ioFor(contexts.ada as never).write({
+          data: {
+            lines: {
+              _type: 'components',
+              _data: [
+                line('d-north', 'north', 'ok'),
+                line('d-south', 'south', 'no'),
+              ],
+            },
+          } as never,
+        }),
+      ).rejects.toThrow('document d-south:');
+    });
+  });
+
+  describe('objects', () => {
+    it('without an Owner Unit are refused', async () => {
+      access.detach();
+      access = attach({ tables: { documents: { objectType: 'document' } } });
+      expect(await readDocuments(contexts.dan)).toEqual([]);
+      await expect(
+        insertRows(dbOf(contexts.ada), 'documents', [
+          { id: 'd-y', title: 'Y' },
+        ]),
+      ).rejects.toThrow('document d-y: the object names no Owner Unit');
+    });
+
+    it('take the Owner Unit of the options', async () => {
+      access.detach();
+      access = attach({
+        tables: { documents: { objectType: 'document' } },
+        ownerUnit: 'south',
+      });
+      expect(await readDocuments(contexts.bob)).toHaveLength(5);
+      expect(await readDocuments(contexts.ada)).toEqual(['d-south-shared']);
+    });
+
+    it('without an ID are named by their hash', async () => {
+      access.detach();
+      access = attach({
+        tables: { notes: { objectType: 'document' } },
+        ownerUnit: 'north',
+      });
+      await insertRows(db, 'notes', [line('d-north', 'north', 'a note')]);
+      const data = await db
+        .ioFor(contexts.bob as never)
+        .readRows({ table: 'notes', where: {} });
+      expect(ids(data, 'notes')).toEqual([]);
+
+      const error = await insertRows(dbOf(contexts.bob), 'notes', [
+        line('d-north', 'north', 'b'),
+      ]).catch((e: DbHookRefusedError) => e.reason);
+      expect(error).toMatch(/^document [\w-]{22}: /);
+    });
+  });
+
+  describe('rights data', () => {
+    it('is read again after its tables changed', async () => {
+      expect(await readDocuments(contexts.bob)).toHaveLength(2);
+      await insertRows(db, 'roleAssignments', [
+        {
+          id: 'ra-bob-2',
+          principalType: 'user',
+          principalId: 'bob',
+          roleId: 'reader',
+          scopeUnit: 'north',
+        },
+      ]);
+      expect(await readDocuments(contexts.bob)).toHaveLength(4);
+    });
+
+    it('is read again after refresh()', async () => {
+      const before = await access.snapshot();
+      expect(await access.snapshot()).toBe(before);
+      access.refresh();
+      expect(await access.snapshot()).not.toBe(before);
+    });
+
+    it('is read again when it changed while it was read', async () => {
+      const first = access.snapshot();
+      access.refresh();
+      const second = access.snapshot();
+      expect(await first).toBe(await second);
+      expect(await access.snapshot()).toBe(await second);
+    });
+
+    it('is read again after a failed read', async () => {
+      const failing = Object.create(io) as Io;
+      let fail = true;
+      failing.tableExists = async (key) => {
+        if (fail) throw new Error('offline');
+        return io.tableExists(key);
+      };
+      access.detach();
+      access = attach({ io: failing });
+      await expect(access.snapshot()).rejects.toThrow('offline');
+      fail = false;
+      expect((await access.snapshot()).userIds.size).toBe(4);
+    });
+
+    it('keeps the newer read when an older one fails', async () => {
+      const failing = Object.create(io) as Io;
+      let calls = 0;
+      failing.tableExists = async (key) => {
+        if (calls++ === 0) throw new Error('offline');
+        return io.tableExists(key);
+      };
+      access.detach();
+      access = attach({ io: failing });
+      const first = access.snapshot();
+      access.refresh();
+      const second = access.snapshot();
+      await expect(first).rejects.toThrow('offline');
+      expect(await access.snapshot()).toBe(await second);
+    });
+  });
+
+  describe('decide()', () => {
+    it('decides about the object of a row', async () => {
+      const row = { id: 'd-north-1', unit: 'north-1' };
+      const yes = await access.decide(contexts.ada, 'write', 'documents', row);
+      expect(yes.allowed).toBe(true);
+      expect(yes.ref).toBe((await access.snapshot()).ref);
+
+      const no = await access.decide(contexts.bob, 'write', 'documents', row);
+      expect(no.allowed).toBe(false);
+      expect(no.rule).toBe('noRight');
+    });
+
+    it('refuses without a subject and for unprotected tables', async () => {
+      const row = { id: 'd-north', unit: 'north' };
+      expect(await access.decide({}, 'read', 'documents', row)).toMatchObject({
+        allowed: false,
+        rule: 'noSubject',
+        reason: 'the context names no user',
+      });
+      expect(
+        await access.decide(contexts.ada, 'read', 'notes', row),
+      ).toMatchObject({
+        allowed: false,
+        rule: 'table',
+        reason: 'the table notes is not protected',
+      });
+    });
+
+    it('passes time, connection and guards to can()', async () => {
+      const seen: AccessRequest[] = [];
+      access.detach();
+      access = attach({
+        now: () => 42,
+        online: () => false,
+        lock: (request) => {
+          seen.push(request);
+          return undefined;
+        },
+      });
+      await access.decide(contexts.ada, 'read', 'documents', {
+        id: 'd-north',
+        unit: 'north',
+      });
+      expect(seen[0].ctx).toMatchObject({ time: 42, online: false });
+    });
+  });
+
+  describe('detach()', () => {
+    it('removes the hooks', async () => {
+      access.detach();
+      expect(await readDocuments({})).toHaveLength(5);
+      expect(db.events.hasWriteObservers).toBe(false);
+    });
+  });
+
+  describe('example()', () => {
+    it('protects documents of unit-a on an empty Io', async () => {
+      const example = await AccessDb.example();
+      expect(example.events.hasReadHooks).toBe(true);
+      await expect(
+        example.events
+          .io(example.io)
+          .readRows({ table: 'documents', where: {} }),
+      ).rejects.toThrow('the context names no user');
+      const named = await AccessDb.example({ name: 'mine' });
+      await expect(named.events.io(named.io).dump()).rejects.toThrow(
+        'Hook "mine" refused dump',
+      );
+    });
+  });
+
+  it('runs before hooks of a lower priority', async () => {
+    const order: string[] = [];
+    db.events.beforeRead(() => {
+      order.push('other');
+    });
+    access.detach();
+    access = attach({
+      subjectOf: () => {
+        order.push('access');
+        return { userId: 'dan', unitId: 'company', roleId: 'reader' };
+      },
+    });
+    await readDocuments({});
+    expect(order).toEqual(['access', 'other']);
   });
 });

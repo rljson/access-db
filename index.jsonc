@@ -1,0 +1,38 @@
+// @license
+// Copyright (c) rljson
+//
+// Use of this source code is governed by terms that can be
+// found in the LICENSE file in the root of this package.
+
+{
+  // The package name, as declared in pubspec.yaml / package.json.
+  "name": "@rljson/access-db",
+
+  // 1-2 sentence summary about this repo.
+  "summary": "Access check in the DB layer: class AccessDb hooks can() of @rljson/access-control into DbEvents of @rljson/db, filters reads and refuses writes of protected tables; reads rights and org tables into AccessData and Org.",
+
+  // 1-3 bullet points: the problem space.
+  "domain": [
+    "hooks: before-read filter, before-write refusal with the reason of can(), after-write refresh; subject from the event context (short user ID via users table, Unit with membership check, role); trusted contexts",
+    "rights data: table configs of roles, roleAssignments, shares, units (trees), unitInfos, groups, memberships, sharingPartners, sharingAcceptances, users; snapshot ordered by insert history, ref over table hashes; unitTreeNodes for Db.insertTrees",
+    "ProtectedTable: object type, ID and Owner Unit per row; parts checked once at their parent (bulk); performance test 20k objects, 30k-part bulk"
+  ],
+
+  // The repos this one depends on and the repos depending on it.
+  // Keep the reason or the API behind each entry, not just the name.
+  "interfaces": {
+    // "<repo-a>": "why / API"
+    "uses": {
+      "access-control": "can(), AccessData, Subject, AccessObject, Decision, EditHistory, WorkflowGuard, Guard",
+      "org": "Org (OrgResolver, unitsOf, issues), unitRowsFromTree, row types",
+      "db": "DbEvents (beforeRead, beforeWrite, afterWrite), DbEventContext, DbHookDecision; Db and DbHookRefusedError in tests",
+      "io": "Io to read the rights tables past the hooks; IoMem in example() and tests",
+      "rljson": "createTreesTableCfg, createUsersTableCfg, TableCfg, Tree",
+      "json": "Json types",
+      "hash": "hsh for the snapshot ref, row hashes and tree nodes"
+    },
+
+    // "<repo-b>": "why / API"
+    "usedBy": {}
+  }
+}
