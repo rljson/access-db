@@ -177,12 +177,96 @@ describe('AccessDb', () => {
       await db
         .ioFor(contexts.ada as never)
         .createOrExtendTable({ tableCfg: documentsCfg });
+
+      const notes = await db.ioFor({}).readRows({ table: 'notes', where: {} });
+      expect(ids(notes, 'notes')).toEqual(['d-south']);
+      expect(await io.tableExists('documents2')).toBe(true);
     });
 
     it('pass unchecked for a trusted context', async () => {
       await insertRows(db, 'documents', [
         { id: 'd-x', title: 'X', unit: 'nowhere' },
       ]);
+      expect(await readDocuments({ service: 'setup' })).toContain('d-x');
+    });
+
+    it('are refused when they move an object to another Owner Unit', async () => {
+      await expect(
+        insertRows(dbOf(contexts.ada), 'documents', [
+          { id: 'd-south', title: 'Taken', unit: 'north' },
+        ]),
+      ).rejects.toThrow(
+        'document d-south: the Owner Unit south of the object never ' +
+          'changes, not to north',
+      );
+      expect(await readDocuments(contexts.ada)).not.toContain('d-south');
+    });
+
+    it('pass a new version in the same Owner Unit', async () => {
+      await insertRows(dbOf(contexts.ada), 'documents', [
+        { id: 'd-north', title: 'New title', unit: 'north' },
+      ]);
+      const data = await db
+        .ioFor(contexts.ada as never)
+        .readRows({ table: 'documents', where: { id: 'd-north' } });
+      expect(ids(data)).toEqual(['d-north', 'd-north']);
+    });
+
+    it('check many objects against the whole stored table', async () => {
+      const many = Array.from({ length: 20 }, (_, i) => ({
+        id: `d-many-${i}`,
+        title: `Many ${i}`,
+        unit: 'north',
+      }));
+      const ada = db.ioFor(contexts.ada as never);
+      const write = (rows: object[]) =>
+        ada.write({
+          data: { documents: { _type: 'components', _data: rows } } as never,
+        });
+
+      await expect(
+        write([...many, { id: 'd-south', title: 'Taken', unit: 'north' }]),
+      ).rejects.toThrow('document d-south: the Owner Unit south');
+
+      await write(many);
+      expect(await readDocuments(contexts.ada)).toContain('d-many-19');
+    });
+
+    it('compare the Owner Unit of the options for rows naming none', async () => {
+      access.detach();
+      access = attach({
+        tables: {
+          documents: {
+            objectType: 'document',
+            ownerUnitOf: (r) => r.unit as string | undefined,
+          },
+        },
+        ownerUnit: 'north',
+      });
+      await insertRows(dbOf(contexts.ada), 'documents', [
+        { id: 'd-north', title: 'Unit from the options' },
+      ]);
+      await expect(
+        insertRows(dbOf(contexts.ada), 'documents', [
+          { id: 'd-north-1', title: 'Moved up' },
+        ]),
+      ).rejects.toThrow('the Owner Unit north-1 of the object never changes');
+    });
+
+    it('do not look up rows without an ID for moves', async () => {
+      access.detach();
+      access = attach({
+        tables: {
+          notes: { objectType: 'document', ownerUnitOf: (r) => `${r.unit}` },
+        },
+      });
+      await insertRows(dbOf(contexts.ada), 'notes', [
+        line('d-north', 'north', 'a note'),
+      ]);
+      const notes = await db
+        .ioFor(contexts.ada as never)
+        .readRows({ table: 'notes', where: {} });
+      expect(ids(notes, 'notes')).toEqual(['d-north']);
     });
 
     it('check a bulk of parts once at their parent', async () => {
@@ -248,6 +332,16 @@ describe('AccessDb', () => {
       });
       expect(await readDocuments(contexts.bob)).toHaveLength(5);
       expect(await readDocuments(contexts.ada)).toEqual(['d-south-shared']);
+
+      access.detach();
+      access = attach({
+        tables: { documents: { objectType: 'document' } },
+        ownerUnit: 'north',
+      });
+      await insertRows(dbOf(contexts.ada), 'documents', [
+        { id: 'd-south', title: 'Taken', unit: 'north' },
+      ]);
+      expect(await readDocuments(contexts.ada)).toContain('d-south');
     });
 
     it('without an ID are named by their hash', async () => {
@@ -356,6 +450,16 @@ describe('AccessDb', () => {
         rule: 'table',
         reason: 'the table notes is not protected',
       });
+    });
+
+    it('takes no member of the object prototype for a table', async () => {
+      const decision = await access.decide(
+        contexts.ada,
+        'read',
+        'constructor',
+        {},
+      );
+      expect(decision.rule).toBe('table');
     });
 
     it('passes time, connection and guards to can()', async () => {

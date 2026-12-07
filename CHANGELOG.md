@@ -9,6 +9,8 @@
 - `ProtectedTable` names the object type of a table and how to find the ID
   and the Owner Unit of a row; rows of the same object are checked once per
   read or write, so parts that name their parent are checked at the parent
+- The Owner Unit of an object never changes: a write that names another
+  Owner Unit than the stored row of the same ID is refused
 - `subjectFromContext` builds the subject from the context: `user` (short
   user ID) or `userId`, `unit` and `role`; the user must be a member of the
   Unit

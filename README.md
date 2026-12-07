@@ -139,6 +139,8 @@ document d-2: role editor holds document.write, but no Scope contains the Owner 
   table passes, also the insert history of a protected table
 - Writes are checked with the verb `write`; creating a table
   (`createOrExtendTable`) is not checked
+- The Owner Unit of an object never changes; a write that names another
+  one is refused (not checked for tables that name a parent)
 - A context without a subject is refused, unless `isTrusted` lets it pass;
   the subject must be a member of the Unit it names
 - After a write to the rights tables or the org tables, the next check
@@ -175,6 +177,11 @@ the type and ID of its parent: `can()` then runs once per object and
 operation, so a bulk write of 30,000 parts of one object is checked once
 at the parent.
 
+**Owner Unit.** The Owner Unit of an object never changes. Before a write,
+the stored rows of the written IDs are looked up, and a version that names
+another Owner Unit than the stored one is refused. Tables that name a
+parent in `objectIdOf` are not checked for this.
+
 **Subject.** `subjectFromContext` reads `user` (the short user ID of the
 history context, resolved through the users table) or `userId`, `unit` and
 `role` from the context. `subjectOf` replaces it.
@@ -188,6 +195,18 @@ row counts. The Unit Tree of a Tenant is read from the newest insert of its
 Root Unit node; `unitTreeNodes()` builds the nodes for `Db.insertTrees()`.
 The snapshot carries a `ref` over the hashes of the tables, which every
 decision notes.
+
+### API
+
+| Export | What it is |
+| --- | --- |
+| `AccessDb` | registers the hooks; `snapshot()`, `refresh()`, `decide(context, verb, table, row)`, `detach()`, `AccessDb.example()` |
+| `AccessDbOptions` | `events`, `io`, `tables`, `ownerUnit`, `tableKeys`, `subjectOf`, `isTrusted`, `online`, `now`, `history`, `workflow`, `lock`, `priority`, `name` |
+| `ProtectedTable` | `objectType`, `objectIdOf`, `ownerUnitOf` of a protected table |
+| `subjectFromContext`, `SubjectOf` | the default subject of a context, and the type of a replacement |
+| `accessTableCfgs`, `accessTableKeys`, `tableKeys`, `AccessTableKeys` | the table configs and keys of the rights and org tables |
+| `readAccessSnapshot`, `AccessSnapshot`, `historyKey`, `refColumn` | reads the rights data; the insert history table and its ref column of a table |
+| `unitTreeNodes` | the tree nodes of Units for `Db.insertTrees()` |
 
 ### Performance
 

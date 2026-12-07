@@ -24,6 +24,7 @@ import {
 import { hsh } from '@rljson/hash';
 import { type Io, IoMem } from '@rljson/io';
 import type { Json } from '@rljson/json';
+import type { Rljson } from '@rljson/rljson';
 
 import {
   type AccessSnapshot,
@@ -50,7 +51,13 @@ export interface ProtectedTable {
    */
   readonly objectIdOf?: (row: Json) => string | undefined;
 
-  /** The Owner Unit of a row. Default: `ownerUnit` of the options. */
+  /**
+   * The Owner Unit of a row. Default: `ownerUnit` of the options.
+   *
+   * The Owner Unit of an object never changes: a write of a row with a
+   * string `id` is refused when a stored row with the same `id` names
+   * another Owner Unit. Tables with `objectIdOf` are not checked this way.
+   */
   readonly ownerUnitOf?: (row: Json) => string | undefined;
 }
 
@@ -223,10 +230,11 @@ export class AccessDb {
     const snapshot = await this.snapshot();
     const subject = this._subjectOf(context, snapshot);
     if (typeof subject === 'string') return noSubject(subject, snapshot);
-    if (!this._options.tables[table]) {
+    const spec = this._spec(table);
+    if (!spec) {
       return refusal('table', `the table ${table} is not protected`, snapshot);
     }
-    return this._decider(subject, verb, snapshot)(row, table).decision;
+    return this._decider(subject, verb, snapshot)(row, spec).decision;
   }
 
   // ...........................................................................
@@ -252,7 +260,7 @@ export class AccessDb {
   // ...........................................................................
   private async _beforeRead(event: DbReadEvent): Promise<DbHookDecision> {
     if (this._options.isTrusted?.(event.context)) return;
-    if (event.table !== undefined && !this._options.tables[event.table]) {
+    if (event.table !== undefined && !this._spec(event.table)) {
       return;
     }
 
@@ -262,8 +270,10 @@ export class AccessDb {
 
     const decide = this._decider(subject, 'read', snapshot);
     return {
-      filter: (row, table) =>
-        !this._options.tables[table] || decide(row, table).decision.allowed,
+      filter: (row, table) => {
+        const spec = this._spec(table);
+        return !spec || decide(row, spec).decision.allowed;
+      },
     };
   }
 
@@ -271,19 +281,24 @@ export class AccessDb {
   private async _beforeWrite(event: DbWriteEvent): Promise<DbHookDecision> {
     if (this._options.isTrusted?.(event.context)) return;
 
-    const tables = event.tables.filter((t) => this._options.tables[t]);
-    if (event.operation !== 'write' || tables.length === 0) return;
+    // Creating a table writes no rows
+    if (event.operation !== 'write') return;
+
+    const data = event.data as unknown as Record<string, { _data: Json[] }>;
+    const writes = event.tables.flatMap((table) => {
+      const spec = this._spec(table);
+      return spec ? [{ spec, table, rows: data[table]._data }] : [];
+    });
+    if (writes.length === 0) return;
 
     const snapshot = await this.snapshot();
     const subject = this._subjectOf(event.context, snapshot);
     if (typeof subject === 'string') return { refuse: subject };
 
     const decide = this._decider(subject, 'write', snapshot);
-    const data = event.data as unknown as Record<string, { _data: Json[] }>;
-    for (const table of tables) {
-      const rows = data[table]._data;
+    for (const { spec, rows } of writes) {
       for (const row of rows) {
-        const { object, decision } = decide(row, table);
+        const { object, decision } = decide(row, spec);
         if (!decision.allowed) {
           return {
             refuse: `${object.type} ${object.id}: ${decision.reason}`,
@@ -291,6 +306,69 @@ export class AccessDb {
         }
       }
     }
+
+    for (const { spec, table, rows } of writes) {
+      const move = await this._ownerUnitMove(table, spec, rows);
+      if (move) return { refuse: move };
+    }
+  }
+
+  // ...........................................................................
+  /**
+   * Returns why a write would move an object to another Owner Unit, or
+   * undefined when it moves none
+   */
+  private async _ownerUnitMove(
+    table: string,
+    spec: ProtectedTable,
+    rows: readonly Json[],
+  ): Promise<string | undefined> {
+    const ownerUnitOfRow = spec.ownerUnitOf;
+    if (!ownerUnitOfRow || spec.objectIdOf) return;
+
+    const ownerUnitOf = (row: Json) =>
+      ownerUnitOfRow(row) ?? this._options.ownerUnit;
+    const claims = new Map<string, Set<string | undefined>>();
+    for (const row of rows) {
+      if (typeof row.id !== 'string') continue;
+      const units = claims.get(row.id) ?? new Set();
+      units.add(ownerUnitOf(row));
+      claims.set(row.id, units);
+    }
+    if (claims.size === 0) return;
+
+    for (const stored of await this._storedRows(table, [...claims.keys()])) {
+      const id = stored.id as string;
+      const before = ownerUnitOf(stored);
+      for (const after of claims.get(id) ?? []) {
+        if (after !== before) {
+          return (
+            `${spec.objectType} ${id}: the Owner Unit ${before} of the ` +
+            `object never changes, not to ${after}`
+          );
+        }
+      }
+    }
+  }
+
+  // ...........................................................................
+  /** Reads the stored rows with the given IDs past the hooks */
+  private async _storedRows(table: string, ids: string[]): Promise<Json[]> {
+    const rowsOf = (data: Rljson) =>
+      (data[table] as unknown as { _data: Json[] })._data;
+
+    if (ids.length > lookupLimit) {
+      return rowsOf(await this.io.dumpTable({ table }));
+    }
+    const reads = ids.map((id) => this.io.readRows({ table, where: { id } }));
+    return (await Promise.all(reads)).flatMap(rowsOf);
+  }
+
+  // ...........................................................................
+  /** The protected table of a key; never a member of the object prototype */
+  private _spec(table: string): ProtectedTable | undefined {
+    const tables = this._options.tables;
+    return Object.hasOwn(tables, table) ? tables[table] : undefined;
   }
 
   // ...........................................................................
@@ -302,7 +380,7 @@ export class AccessDb {
     subject: Subject,
     verb: string,
     snapshot: AccessSnapshot,
-  ): (row: Json, table: string) => _RowDecision {
+  ): (row: Json, spec: ProtectedTable) => _RowDecision {
     const o = this._options;
     const ctx: AccessContext = {
       data: snapshot.data,
@@ -316,8 +394,7 @@ export class AccessDb {
     };
     const decided = new Map<string, _RowDecision>();
 
-    return (row, table) => {
-      const spec = o.tables[table];
+    return (row, spec) => {
       const id = spec.objectIdOf?.(row) ?? idOf(row);
       const ownerUnit = spec.ownerUnitOf?.(row) ?? o.ownerUnit;
       const key = `${spec.objectType}\u0000${id}\u0000${ownerUnit}`;
@@ -340,6 +417,13 @@ export class AccessDb {
     };
   }
 }
+
+// .............................................................................
+/**
+ * Up to this many objects, a write reads their stored rows one by one;
+ * above it, the whole table at once
+ */
+const lookupLimit = 16;
 
 // .............................................................................
 interface _RowDecision {

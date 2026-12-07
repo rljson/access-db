@@ -50,6 +50,9 @@ found in the LICENSE file in the root of this package.
 - `ProtectedTable` names the object type of a table; the object ID is the
   column `id`, else the hash of the row (computed when a new row has none
   yet); the Owner Unit comes from `ownerUnitOf(row)` or the options
+- The Owner Unit of an object never changes: before a write, the stored
+  rows of the written IDs are looked up, and a version naming another
+  Owner Unit is refused
 - A table of parts names the type and ID of its parent in `objectIdOf`:
   1,000 or 30,000 parts of one object are checked once, at the parent
 - `subjectFromContext` reads the short user ID `user` of the history
