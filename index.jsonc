@@ -13,7 +13,7 @@
 
   // 1-3 bullet points: the problem space.
   "domain": [
-    "hooks: before-read filter, before-write refusal with the reason of can(), after-write refresh; subject from the event context (short user ID via users table, Unit with membership check, role); trusted contexts",
+    "hooks: before-read filter, before-write refusal with the reason of can(), after-write refresh; subject from the event context (short user ID via users table, Unit with membership check, role); trusted contexts; rights and org tables (with insert history) writable only by trusted contexts",
     "rights data: table configs of roles, roleAssignments, shares, units (trees), unitInfos, groups, memberships, sharingPartners, sharingAcceptances, users; snapshot ordered by insert history, ref over table hashes; unitTreeNodes for Db.insertTrees",
     "ProtectedTable: object type, ID and Owner Unit per row; parts checked once at their parent (bulk); performance test 20k objects, 30k-part bulk"
   ],
