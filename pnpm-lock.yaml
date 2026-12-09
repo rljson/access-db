@@ -4,13 +4,16 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@rljson/access-control': link:./.gg/ts_links/@rljson/access-control
+
 importers:
 
   .:
     dependencies:
       '@rljson/access-control':
-        specifier: 0.1.1
-        version: 0.1.1
+        specifier: link:.gg/ts_links/@rljson/access-control
+        version: link:.gg/ts_links/@rljson/access-control
       '@rljson/db':
         specifier: 0.3.1
         version: 0.3.1
@@ -218,10 +221,6 @@ packages:
 
   '@oxc-project/types@0.161.0':
     resolution: {integrity: sha512-9vJdwWhmlmA/bqykS4fdREI7aDvCjoYucXAB8ARsIZWFLx/1NeNXhTPgQab6ZuDp99exJXBlY1mY/oJf7rXYqg==}
-
-  '@rljson/access-control@0.1.1':
-    resolution: {integrity: sha512-hvIoprFUs7Sfp4LTa1ucOSCjYaGPmj//eZthxLBleQA+4xJVODQmkVQoEVqmtavgdvAPkH74Q16r2HNP3R1Bgg==}
-    engines: {node: '>=22'}
 
   '@rljson/db@0.3.1':
     resolution: {integrity: sha512-hgRR8J4PLFm5VMNCrmUe3RX9ZM0jZT5QYgGIbOKQaAPDXFxmFsPAWAYQN8s9hysSXj3pgEJ3pQ1aCN2scCqaMg==}
@@ -1284,8 +1283,6 @@ snapshots:
 
   '@oxc-project/types@0.161.0': {}
 
-  '@rljson/access-control@0.1.1': {}
-
   '@rljson/db@0.3.1':
     dependencies:
       '@rljson/hash': 0.0.22
@@ -1325,7 +1322,7 @@ snapshots:
 
   '@rljson/org@0.1.0':
     dependencies:
-      '@rljson/access-control': 0.1.1
+      '@rljson/access-control': link:.gg/ts_links/@rljson/access-control
 
   '@rljson/rljson@0.0.92':
     dependencies:
