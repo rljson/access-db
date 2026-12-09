@@ -1,6 +1,6 @@
 {
   "name": "@rljson/access-db",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Hooks the access check of @rljson/access-control into the event model of @rljson/db",
   "homepage": "https://github.com/rljson/access-db",
   "bugs": "https://github.com/rljson/access-db/issues",

@@ -2,4 +2,4 @@
 // Kept in sync by test/access_db_version.spec.ts.
 
 /** The version of the `@rljson/access-db` package. */
-export const accessDbVersion = '0.1.0';
+export const accessDbVersion = '0.2.0';
