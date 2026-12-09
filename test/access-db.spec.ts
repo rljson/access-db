@@ -318,93 +318,471 @@ describe('AccessDb', () => {
   });
 
   describe('writes to the rights tables and the org tables', () => {
-    const rightsRefusal = (table: string) =>
-      `table ${table}: only a trusted context writes the rights and the ` +
-      'organization';
+    const trustedRefusal = (table: string) =>
+      `table ${table}: only a trusted context writes the roles, the Units, ` +
+      'the sharing partners, the acceptances and the users';
+
+    const eve = { user: 5, unit: 'north', role: 'admin' };
 
     const writeRows = (context: object, table: string, rows: Json[]) =>
       db.ioFor(context as never).write({
         data: { [table]: { _type: 'components', _data: rows } } as never,
       });
 
-    it('are refused when a session releases itself an object', async () => {
-      const error = await insertRows(dbOf(contexts.bob), 'shares', [
+    const assignment = (
+      id: string,
+      roleId: string,
+      scopeUnit: string,
+      more: Json = {},
+    ) => ({
+      id,
+      principalType: 'user',
+      principalId: 'bob',
+      roleId,
+      scopeUnit,
+      ...more,
+    });
+
+    const release = (id: string, objectId: string, more: Json = {}) => ({
+      id,
+      objectType: 'document',
+      objectId,
+      principalType: 'user',
+      principalId: 'ada',
+      access: 'read',
+      mode: 'link',
+      ...more,
+    });
+
+    beforeEach(async () => {
+      await insertRows(db, 'users', [{ id: 'eve', shortId: 5 }]);
+      await insertRows(db, 'roles', [
         {
-          id: 's-bob',
-          objectType: 'document',
-          objectId: 'd-north',
-          principalType: 'user',
-          principalId: 'bob',
-          access: 'write',
-          mode: 'link',
+          id: 'admin',
+          rights: [
+            { right: 'roleAssignment.admin' },
+            { right: 'group.admin' },
+            { right: 'membership.admin' },
+            { right: 'document.read' },
+            { right: 'document.write' },
+            { right: 'document.share' },
+          ],
         },
-      ]).catch((e: unknown) => e);
-
-      expect(error).toBeInstanceOf(DbHookRefusedError);
-      expect((error as DbHookRefusedError).reason).toBe(
-        rightsRefusal('shares'),
-      );
-      expect(await readDocuments(contexts.bob)).toEqual([
-        'd-south',
-        'd-south-shared',
+        {
+          id: 'boss',
+          rights: [
+            { right: 'document.delete' },
+            { right: 'document.archive', condition: 'creator' },
+          ],
+        },
       ]);
+      await insertRows(db, 'memberships', [
+        {
+          id: 'm-eve',
+          userId: 'eve',
+          containerType: 'unit',
+          containerId: 'north',
+        },
+      ]);
+      await insertRows(db, 'roleAssignments', [
+        {
+          id: 'ra-eve',
+          principalType: 'user',
+          principalId: 'eve',
+          roleId: 'admin',
+          scopeUnit: 'north',
+        },
+      ]);
+      await insertRows(db, 'groups', [{ id: 'g-north', unit: 'north' }]);
     });
 
-    it('are refused when a session assigns itself a role', async () => {
-      await expect(
-        insertRows(dbOf(contexts.bob), 'roleAssignments', [
-          {
-            id: 'ra-bob-2',
-            principalType: 'user',
-            principalId: 'bob',
-            roleId: 'editor',
-            scopeUnit: 'company',
-          },
-        ]),
-      ).rejects.toThrow(rightsRefusal('roleAssignments'));
-      expect(await readDocuments(contexts.bob)).toHaveLength(2);
+    describe('to the roles, Units, partners, acceptances and users', () => {
+      it('are refused for every session, insert histories included', async () => {
+        const names = [
+          'roles',
+          'units',
+          'unitInfos',
+          'sharingPartners',
+          'sharingAcceptances',
+          'users',
+        ] as const;
+        for (const name of names) {
+          for (const table of [accessTableKeys[name], historyKey(name)]) {
+            await expect(writeRows(eve, table, [{ id: 'x' }])).rejects.toThrow(
+              trustedRefusal(table),
+            );
+          }
+        }
+      });
+
+      it('pass for a trusted context', async () => {
+        await insertRows(db, 'roles', [{ id: 'new', rights: [] }]);
+      });
     });
 
-    it('are refused for every table and its insert history', async () => {
-      const tables = Object.values(accessTableKeys).flatMap((k) => [
-        k,
-        historyKey(k),
-      ]);
-      for (const table of tables) {
+    describe('to the Role Assignments', () => {
+      it('pass for an admin whose Scope contains the Scope Unit', async () => {
+        await insertRows(dbOf(eve), 'roleAssignments', [
+          assignment('ra-bob-n1', 'editor', 'north-1'),
+        ]);
+        expect(
+          await readDocuments({ user: 2, unit: 'south', role: 'editor' }),
+        ).toEqual(['d-north-1']);
+      });
+
+      it('are refused when a session assigns itself a role', async () => {
         await expect(
-          writeRows(contexts.dan, table, [{ id: 'x' }]),
-        ).rejects.toThrow(rightsRefusal(table));
-      }
+          insertRows(dbOf(contexts.bob), 'roleAssignments', [
+            assignment('ra-bob-2', 'editor', 'company'),
+          ]),
+        ).rejects.toThrow(
+          'roleAssignment ra-bob-2: role reader does not hold the right roleAssignment.admin',
+        );
+        expect(await readDocuments(contexts.bob)).toHaveLength(2);
+      });
+
+      it('are refused outside the Scope of the admin', async () => {
+        await expect(
+          insertRows(dbOf(eve), 'roleAssignments', [
+            assignment('ra-bob-s', 'editor', 'south'),
+          ]),
+        ).rejects.toThrow('roleAssignment ra-bob-s:');
+        await expect(
+          writeRows(eve, 'roleAssignments', [
+            {
+              id: 'ra-x',
+              principalType: 'user',
+              principalId: 'bob',
+              roleId: 'editor',
+            },
+          ]),
+        ).rejects.toThrow('roleAssignment ra-x: Unit undefined is unknown');
+      });
+
+      it('are refused when the role grants more than the role of the session', async () => {
+        await expect(
+          insertRows(dbOf(eve), 'roleAssignments', [
+            assignment('ra-boss', 'boss', 'north'),
+          ]),
+        ).rejects.toThrow(
+          'roleAssignment ra-boss: the role boss grants document.delete, ' +
+            'document.archive (creator) beyond the role admin of the session',
+        );
+      });
+
+      it('are refused for an unknown role', async () => {
+        await expect(
+          insertRows(dbOf(eve), 'roleAssignments', [
+            assignment('ra-nope', 'nope', 'north'),
+          ]),
+        ).rejects.toThrow('roleAssignment ra-nope: the role nope is unknown');
+      });
+
+      it('are refused when they change an assignment outside the Scope', async () => {
+        await expect(
+          insertRows(dbOf(eve), 'roleAssignments', [
+            assignment('ra-bob', 'reader', 'north'),
+          ]),
+        ).rejects.toThrow('roleAssignment ra-bob:');
+      });
+
+      it('may be withdrawn with the right that grants them', async () => {
+        const db = dbOf(eve);
+        const row = assignment('ra-bob-n', 'editor', 'north');
+        await insertRows(db, 'roleAssignments', [row]);
+        const bobEditor = { user: 2, unit: 'south', role: 'editor' };
+        expect(await readDocuments(bobEditor)).toEqual([
+          'd-north',
+          'd-north-1',
+        ]);
+
+        await insertRows(db, 'roleAssignments', [{ ...row, revoked: true }]);
+        await expect(readDocuments(bobEditor)).resolves.toEqual([]);
+      });
+
+      it('check many rows in one write', async () => {
+        const rows = Array.from({ length: 20 }, (_, i) =>
+          assignment(`ra-many-${i}`, 'reader', 'north-1'),
+        );
+        await writeRows(eve, 'roleAssignments', rows);
+        await expect(
+          writeRows(eve, 'roleAssignments', [
+            ...rows,
+            assignment('ra-bob', 'reader', 'north-1'),
+          ]),
+        ).rejects.toThrow('roleAssignment ra-bob:');
+      });
+
+      it('are refused for a row without id', async () => {
+        await expect(
+          writeRows(eve, 'roleAssignments', [{ roleId: 'reader' }]),
+        ).rejects.toThrow('table roleAssignments: a row names no id');
+      });
     });
 
-    it('are refused without a subject too', async () => {
+    describe('to the insert histories', () => {
+      const hashOf = async (table: string, id: string) => {
+        const data = await io.readRows({ table, where: { id } });
+        return (data[table] as unknown as { _data: Json[] })._data[0]
+          ._hash as string;
+      };
+
+      const history = (table: string, ref: string) => ({
+        [`${table}Ref`]: ref,
+        timeId: `${Date.now() + 1000}:x`,
+        route: `/${table}`,
+      });
+
+      it('are checked like the row they refer to', async () => {
+        const ref = await hashOf('roleAssignments', 'ra-bob');
+        await expect(
+          writeRows(eve, historyKey('roleAssignments'), [
+            history('roleAssignments', ref),
+          ]),
+        ).rejects.toThrow('roleAssignment ra-bob:');
+
+        const own = await hashOf('roleAssignments', 'ra-eve');
+        await expect(
+          writeRows(contexts.bob, historyKey('roleAssignments'), [
+            history('roleAssignments', own),
+          ]),
+        ).rejects.toThrow('roleAssignment ra-eve:');
+      });
+
+      it('are refused when they refer to an unknown row', async () => {
+        await expect(
+          writeRows(eve, historyKey('groups'), [history('groups', 'nope')]),
+        ).rejects.toThrow(
+          'table groupsInsertHistory: the row nope of groups is unknown',
+        );
+      });
+    });
+
+    describe('to the groups', () => {
+      it('need group.admin on the Unit of the group', async () => {
+        await insertRows(dbOf(eve), 'groups', [
+          { id: 'g-n1', unit: 'north-1' },
+        ]);
+        await expect(
+          insertRows(dbOf(eve), 'groups', [{ id: 'g-s', unit: 'south' }]),
+        ).rejects.toThrow('group g-s:');
+      });
+    });
+
+    describe('to the memberships', () => {
+      const membership = (
+        id: string,
+        containerType: string,
+        containerId: string,
+      ) => ({
+        id,
+        userId: 'bob',
+        containerType,
+        containerId,
+      });
+
+      it('need membership.admin on the Unit of the container', async () => {
+        await insertRows(db, 'roleAssignments', [
+          {
+            id: 'ra-g-reader',
+            principalType: 'group',
+            principalId: 'g-north',
+            roleId: 'reader',
+            scopeUnit: 'north',
+          },
+        ]);
+        await insertRows(dbOf(eve), 'memberships', [
+          membership('m-1', 'group', 'g-north'),
+          membership('m-2', 'unit', 'north-1'),
+        ]);
+        await expect(
+          insertRows(dbOf(eve), 'memberships', [
+            membership('m-3', 'unit', 'south'),
+          ]),
+        ).rejects.toThrow('membership m-3:');
+      });
+
+      it('are refused for an unknown container', async () => {
+        for (const [type, id] of [
+          ['group', 'g-x'],
+          ['unit', 'nowhere'],
+          ['team', 't-1'],
+        ]) {
+          await expect(
+            insertRows(dbOf(eve), 'memberships', [membership('m-x', type, id)]),
+          ).rejects.toThrow(
+            `membership m-x: the container ${type} ${id} is unknown`,
+          );
+        }
+      });
+
+      it('are refused when the container holds a role beyond the session', async () => {
+        await insertRows(db, 'roleAssignments', [
+          {
+            id: 'ra-g',
+            principalType: 'group',
+            principalId: 'g-north',
+            roleId: 'boss',
+            scopeUnit: 'north',
+          },
+        ]);
+        await expect(
+          insertRows(dbOf(eve), 'memberships', [
+            membership('m-4', 'group', 'g-north'),
+          ]),
+        ).rejects.toThrow(
+          'membership m-4: group g-north holds a role that the role boss grants',
+        );
+      });
+    });
+
+    describe('to the releases', () => {
+      it('pass for a free direction of the share rule', async () => {
+        await insertRows(dbOf(eve), 'shares', [
+          release('s-ada', 'd-north'),
+          release('s-n1', 'd-north', {
+            principalType: 'unit',
+            principalId: 'north-1',
+          }),
+          release('s-g', 'd-north', {
+            principalType: 'group',
+            principalId: 'g-north',
+          }),
+        ]);
+      });
+
+      it('are refused when a session releases itself an object', async () => {
+        await expect(
+          insertRows(dbOf(contexts.bob), 'shares', [
+            release('s-bob', 'd-north', {
+              principalId: 'bob',
+              access: 'write',
+            }),
+          ]),
+        ).rejects.toThrow('document d-north:');
+        expect(await readDocuments(contexts.bob)).toEqual([
+          'd-south',
+          'd-south-shared',
+        ]);
+      });
+
+      it('are refused when the share rule forbids the receiver', async () => {
+        await expect(
+          insertRows(dbOf(eve), 'shares', [
+            release('s-s', 'd-north', {
+              principalType: 'unit',
+              principalId: 'south',
+            }),
+          ]),
+        ).rejects.toThrow(
+          'share s-s: sharing document across from Unit north to Unit south needs a sharing partner entry',
+        );
+
+        await insertRows(db, 'memberships', [
+          {
+            id: 'm-dan-s',
+            userId: 'dan',
+            containerType: 'unit',
+            containerId: 'south',
+          },
+        ]);
+        await expect(
+          insertRows(dbOf(eve), 'shares', [
+            release('s-dan', 'd-north', { principalId: 'dan' }),
+          ]),
+        ).rejects.toThrow('share s-dan: sharing document');
+      });
+
+      it('pass when one Unit of the receiving user may receive', async () => {
+        await insertRows(db, 'memberships', [
+          {
+            id: 'm-bob-n1',
+            userId: 'bob',
+            containerType: 'unit',
+            containerId: 'north-1',
+          },
+        ]);
+        await insertRows(dbOf(eve), 'shares', [
+          release('s-bob', 'd-north', { principalId: 'bob' }),
+        ]);
+        expect(await readDocuments(contexts.bob)).toContain('d-north');
+      });
+
+      it('are refused for a receiver without a known Unit', async () => {
+        for (const [type, id] of [
+          ['user', 'nobody'],
+          ['group', 'g-x'],
+          ['robot', 'r-1'],
+        ]) {
+          await expect(
+            insertRows(dbOf(eve), 'shares', [
+              release('s-x', 'd-north', {
+                principalType: type,
+                principalId: id,
+              }),
+            ]),
+          ).rejects.toThrow(
+            `share s-x: the ${type} ${id} belongs to no known Unit`,
+          );
+        }
+      });
+
+      it('are refused for an unknown object', async () => {
+        await expect(
+          insertRows(dbOf(eve), 'shares', [release('s-x', 'd-x')]),
+        ).rejects.toThrow('share s-x: document d-x is unknown');
+        await expect(
+          insertRows(dbOf(eve), 'shares', [
+            release('s-x', 'i-1', { objectType: 'invoice' }),
+          ]),
+        ).rejects.toThrow(
+          'share s-x: no protected table holds objects of type invoice',
+        );
+      });
+
+      it('find an object by its hash', async () => {
+        const data = await io.readRows({
+          table: 'documents',
+          where: { id: 'd-north' },
+        });
+        const hash = (data.documents as unknown as { _data: Json[] })._data[0]
+          ._hash as string;
+        await insertRows(dbOf(eve), 'shares', [release('s-h', hash)]);
+      });
+
+      it('are refused for an object without an Owner Unit', async () => {
+        access.detach();
+        access = attach({
+          tables: { documents: { objectType: 'document' } },
+        });
+        await expect(
+          insertRows(dbOf(eve), 'shares', [release('s-o', 'd-north')]),
+        ).rejects.toThrow('share s-o: document d-north names no Owner Unit');
+      });
+
+      it('may be withdrawn although the share rule forbids them now', async () => {
+        const row = release('s-s', 'd-north', {
+          principalType: 'unit',
+          principalId: 'south',
+        });
+        await insertRows(db, 'shares', [row]);
+        await insertRows(dbOf(eve), 'shares', [{ ...row, revoked: true }]);
+      });
+
+      it('follow the replaced table keys', async () => {
+        access.detach();
+        access = attach({ tableKeys: { shares: 'releases' } });
+        await expect(writeRows(eve, 'releases', [{ id: 'x' }])).rejects.toThrow(
+          'share x: no protected table holds objects of type undefined',
+        );
+        await writeRows(contexts.ada, 'shares', [{ id: 'x' }]);
+      });
+    });
+
+    it('are refused without a subject', async () => {
       await expect(writeRows({}, 'memberships', [{ id: 'x' }])).rejects.toThrow(
-        rightsRefusal('memberships'),
+        'the context names no user',
       );
-    });
-
-    it('follow the replaced table keys', async () => {
-      access.detach();
-      access = attach({ tableKeys: { shares: 'releases' } });
-      await expect(
-        writeRows(contexts.ada, 'releases', [{ id: 'x' }]),
-      ).rejects.toThrow(rightsRefusal('releases'));
-      await writeRows(contexts.ada, 'shares', [{ id: 'x' }]);
-    });
-
-    it('pass for a trusted context', async () => {
-      await insertRows(db, 'shares', [
-        {
-          id: 's-bob',
-          objectType: 'document',
-          objectId: 'd-north',
-          principalType: 'user',
-          principalId: 'bob',
-          access: 'read',
-          mode: 'link',
-        },
-      ]);
-      expect(await readDocuments(contexts.bob)).toContain('d-north');
     });
 
     it('may be read by a session', async () => {

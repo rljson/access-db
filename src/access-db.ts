@@ -32,6 +32,11 @@ import {
   readAccessSnapshot,
 } from './access-snapshot.ts';
 import { type AccessTableKeys, tableKeys } from './access-tables.ts';
+import {
+  accessTableOf,
+  checkRightsWrite,
+  isSessionWritable,
+} from './rights-writes.ts';
 import { subjectFromContext, type SubjectOf } from './subject-of.ts';
 
 // #############################################################################
@@ -75,8 +80,7 @@ export interface AccessDbOptions {
 
   /**
    * The protected tables by their keys. Other tables are not checked,
-   * except the rights tables and the org tables: only a trusted context
-   * writes them.
+   * except the rights tables and the org tables, see {@link AccessDb}.
    */
   readonly tables: Readonly<Record<string, ProtectedTable>>;
 
@@ -92,7 +96,8 @@ export interface AccessDbOptions {
   /**
    * Returns true for a context whose reads and writes are not checked, e.g.
    * the setup that writes the first rights. Only such a context writes the
-   * rights tables and the org tables. Default: none.
+   * roles, the Units, the Unit infos, the sharing partners, the acceptances
+   * and the users. Default: none.
    */
   readonly isTrusted?: (context: DbEventContext) => boolean;
 
@@ -127,10 +132,17 @@ export interface AccessDbOptions {
  * - **Writes** to a protected table are refused with the reason of `can()`
  *   as soon as the subject may not write one of the objects
  *   (`<objectType>.write`).
- * - **Writes** to the rights tables and the org tables, their insert
+ * - **Writes** to the Role Assignments, groups, memberships and releases,
+ *   their insert histories included, need an admin right or the right to
+ *   share, see {@link checkRightsWrite}: `roleAssignment.admin`,
+ *   `group.admin` and `membership.admin` on the Unit of the row,
+ *   `<objectType>.share` on a released object and `mayShare()` for its
+ *   receiver. No write grants a role with rights beyond the role of the
+ *   session, neither directly nor through the roles of a Unit or group.
+ * - **Writes** to the other rights tables and org tables, their insert
  *   histories included, are refused unless `isTrusted` passes the context:
- *   a subject never writes itself a role, a Role Assignment, a release or
- *   a membership. Reading them stays open.
+ *   roles, Units, Unit infos, sharing partners, acceptances and users.
+ *   Reading them stays open.
  * - The subject comes from the context of the read or write, see
  *   {@link SubjectOf}. Without a subject the read or write is refused.
  * - The rights data and the organization are read from their tables once
@@ -154,8 +166,6 @@ export class AccessDb {
       k,
       historyKey(k),
     ]);
-
-    this._accessTables = new Set(watched);
 
     this._removers = [
       this.events.beforeRead((e) => this._beforeRead(e), { name, priority }),
@@ -262,7 +272,6 @@ export class AccessDb {
   private readonly _keys: AccessTableKeys;
   private readonly _subjectOf: SubjectOf;
   private readonly _removers: (() => void)[];
-  private readonly _accessTables: ReadonlySet<string>;
   private _version = 0;
   private _current?: {
     readonly version: number;
@@ -296,16 +305,10 @@ export class AccessDb {
     // Creating a table writes no rows
     if (event.operation !== 'write') return;
 
-    const accessTable = event.tables.find((t) => this._accessTables.has(t));
-    if (accessTable !== undefined) {
-      return {
-        refuse:
-          `table ${accessTable}: only a trusted context writes the rights ` +
-          'and the organization',
-      };
-    }
-
     const data = event.data as unknown as Record<string, { _data: Json[] }>;
+    const refusal = await this._rightsWriteRefusal(event, data);
+    if (refusal) return { refuse: refusal };
+
     const writes = event.tables.flatMap((table) => {
       const spec = this._spec(table);
       return spec ? [{ spec, table, rows: data[table]._data }] : [];
@@ -336,6 +339,53 @@ export class AccessDb {
 
   // ...........................................................................
   /**
+   * Returns why a write to the rights tables and org tables is refused, or
+   * undefined when it passes or writes none of them
+   */
+  private async _rightsWriteRefusal(
+    event: DbWriteEvent,
+    data: Record<string, { _data: Json[] }>,
+  ): Promise<string | undefined> {
+    const writes = event.tables.flatMap((table) => {
+      const of = accessTableOf(this._keys, table);
+      return of ? [{ table, ...of }] : [];
+    });
+    if (writes.length === 0) return;
+
+    const trustedOnly = writes.find((w) => !isSessionWritable(w.name));
+    if (trustedOnly) {
+      return (
+        `table ${trustedOnly.table}: only a trusted context writes the ` +
+        'roles, the Units, the sharing partners, the acceptances and the users'
+      );
+    }
+
+    const snapshot = await this.snapshot();
+    const subject = this._subjectOf(event.context, snapshot);
+    if (typeof subject === 'string') return subject;
+    const ctx = this._context(snapshot);
+
+    for (const { table, name, history } of writes) {
+      const refusal = await checkRightsWrite(
+        {
+          keys: this._keys,
+          snapshot,
+          subject,
+          can: (action, object) => can(subject, action, object, ctx),
+          storedRows: (t, column, values) =>
+            this._storedRows(t, column, values),
+          ownerUnitOf: (type, id) => this._ownerUnitOfObject(type, id),
+        },
+        name as Parameters<typeof checkRightsWrite>[1],
+        history,
+        data[table]._data,
+      );
+      if (refusal) return refusal;
+    }
+  }
+
+  // ...........................................................................
+  /**
    * Returns why a write would move an object to another Owner Unit, or
    * undefined when it moves none
    */
@@ -358,10 +408,11 @@ export class AccessDb {
     }
     if (claims.size === 0) return;
 
-    for (const stored of await this._storedRows(table, [...claims.keys()])) {
+    const ids = [...claims.keys()];
+    for (const stored of await this._storedRows(table, 'id', ids)) {
       const id = stored.id as string;
       const before = ownerUnitOf(stored);
-      for (const after of claims.get(id) ?? []) {
+      for (const after of claims.get(id) as Set<string | undefined>) {
         if (after !== before) {
           return (
             `${spec.objectType} ${id}: the Owner Unit ${before} of the ` +
@@ -373,16 +424,61 @@ export class AccessDb {
   }
 
   // ...........................................................................
-  /** Reads the stored rows with the given IDs past the hooks */
-  private async _storedRows(table: string, ids: string[]): Promise<Json[]> {
+  /**
+   * Reads the stored rows past the hooks whose column holds one of the
+   * values
+   */
+  private async _storedRows(
+    table: string,
+    column: string,
+    values: readonly string[],
+  ): Promise<Json[]> {
     const rowsOf = (data: Rljson) =>
       (data[table] as unknown as { _data: Json[] })._data;
 
-    if (ids.length > lookupLimit) {
-      return rowsOf(await this.io.dumpTable({ table }));
+    if (values.length > lookupLimit) {
+      const wanted = new Set<unknown>(values);
+      return rowsOf(await this.io.dumpTable({ table })).filter((row) =>
+        wanted.has(row[column]),
+      );
     }
-    const reads = ids.map((id) => this.io.readRows({ table, where: { id } }));
+    const reads = values.map((value) =>
+      this.io.readRows({ table, where: { [column]: value } }),
+    );
     return (await Promise.all(reads)).flatMap(rowsOf);
+  }
+
+  // ...........................................................................
+  /**
+   * The Owner Unit of a stored object of a protected table, looked up by
+   * its `id`, else by its hash. Tables of parts are not searched.
+   */
+  private async _ownerUnitOfObject(
+    objectType: string,
+    objectId: string,
+  ): Promise<{ ownerUnit: string } | { refuse: string }> {
+    const tables = Object.entries(this._options.tables).filter(
+      ([, spec]) => spec.objectType === objectType && !spec.objectIdOf,
+    );
+    if (tables.length === 0) {
+      return {
+        refuse: `no protected table holds objects of type ${objectType}`,
+      };
+    }
+
+    for (const [table, spec] of tables) {
+      let rows = await this._storedRows(table, 'id', [objectId]);
+      if (rows.length === 0) {
+        rows = await this._storedRows(table, '_hash', [objectId]);
+      }
+      if (rows.length === 0) continue;
+
+      const ownerUnit = spec.ownerUnitOf?.(rows[0]) ?? this._options.ownerUnit;
+      return ownerUnit === undefined
+        ? { refuse: `${objectType} ${objectId} names no Owner Unit` }
+        : { ownerUnit };
+    }
+    return { refuse: `${objectType} ${objectId} is unknown` };
   }
 
   // ...........................................................................
@@ -390,6 +486,22 @@ export class AccessDb {
   private _spec(table: string): ProtectedTable | undefined {
     const tables = this._options.tables;
     return Object.hasOwn(tables, table) ? tables[table] : undefined;
+  }
+
+  // ...........................................................................
+  /** The context of `can()` with the rights data of a snapshot */
+  private _context(snapshot: AccessSnapshot): AccessContext {
+    const o = this._options;
+    return {
+      data: snapshot.data,
+      ref: snapshot.ref,
+      time: (o.now ?? Date.now)(),
+      online: o.online?.() ?? true,
+      org: snapshot.org,
+      history: o.history,
+      workflow: o.workflow,
+      lock: o.lock,
+    };
   }
 
   // ...........................................................................
@@ -403,16 +515,7 @@ export class AccessDb {
     snapshot: AccessSnapshot,
   ): (row: Json, spec: ProtectedTable) => _RowDecision {
     const o = this._options;
-    const ctx: AccessContext = {
-      data: snapshot.data,
-      ref: snapshot.ref,
-      time: (o.now ?? Date.now)(),
-      online: o.online?.() ?? true,
-      org: snapshot.org,
-      history: o.history,
-      workflow: o.workflow,
-      lock: o.lock,
-    };
+    const ctx = this._context(snapshot);
     const decided = new Map<string, _RowDecision>();
 
     return (row, spec) => {
