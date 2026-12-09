@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Writes to the rights tables and the org tables, their insert histories
+  included, are refused unless `isTrusted` passes the context: a subject
+  can no longer write itself a release, a Role Assignment or a membership
+  and read objects through it. Reading these tables stays open
 - `AccessDb` hooks `can()` of `@rljson/access-control` into the event model
   of `@rljson/db`: reads of a protected table keep only the rows whose
   object the subject may read; writes are refused with the reason of

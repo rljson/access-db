@@ -137,6 +137,11 @@ document d-2: role editor holds document.write, but no Scope contains the Owner 
 
 - Only the protected tables named in the options are checked; every other
   table passes, also the insert history of a protected table
+- The rights tables and the org tables, their insert histories included,
+  are written only by a context `isTrusted` passes, e.g. a sync service;
+  every other write to them is refused, so a subject never grants itself
+  rights. Sessions read them unchecked. Writes by a subject that holds an
+  admin right for the Scope are not supported yet
 - Writes are checked with the verb `write`; creating a table
   (`createOrExtendTable`) is not checked
 - The Owner Unit of an object never changes; a write that names another
@@ -167,7 +172,7 @@ document d-2: role editor holds document.write, but no Scope contains the Owner 
 | Event | What happens |
 | --- | --- |
 | before read | trusted context: pass; table not protected: pass; else build the subject and return a filter that keeps a row when `can(subject, '<objectType>.read', object)` allows it |
-| before write | trusted context: pass; no protected table written: pass; else refuse with `<objectType> <id>: <reason>` at the first object `can(subject, '<objectType>.write', object)` refuses |
+| before write | trusted context: pass; a rights table, an org table or their insert history written: refuse with `table <key>: only a trusted context writes the rights and the organization`; no protected table written: pass; else refuse with `<objectType> <id>: <reason>` at the first object `can(subject, '<objectType>.write', object)` refuses |
 | after write | a write to a rights table, an org table or their insert history marks the rights data as outdated |
 
 **Objects.** A `ProtectedTable` names the object type of its rows. The

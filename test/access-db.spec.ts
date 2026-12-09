@@ -11,7 +11,12 @@ import type { Json } from '@rljson/json';
 import { type Rljson, Route } from '@rljson/rljson';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { AccessDb, type AccessDbOptions } from '../src/index.ts';
+import {
+  AccessDb,
+  type AccessDbOptions,
+  accessTableKeys,
+  historyKey,
+} from '../src/index.ts';
 
 import {
   contexts,
@@ -309,6 +314,104 @@ describe('AccessDb', () => {
           } as never,
         }),
       ).rejects.toThrow('document d-south:');
+    });
+  });
+
+  describe('writes to the rights tables and the org tables', () => {
+    const rightsRefusal = (table: string) =>
+      `table ${table}: only a trusted context writes the rights and the ` +
+      'organization';
+
+    const writeRows = (context: object, table: string, rows: Json[]) =>
+      db.ioFor(context as never).write({
+        data: { [table]: { _type: 'components', _data: rows } } as never,
+      });
+
+    it('are refused when a session releases itself an object', async () => {
+      const error = await insertRows(dbOf(contexts.bob), 'shares', [
+        {
+          id: 's-bob',
+          objectType: 'document',
+          objectId: 'd-north',
+          principalType: 'user',
+          principalId: 'bob',
+          access: 'write',
+          mode: 'link',
+        },
+      ]).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(DbHookRefusedError);
+      expect((error as DbHookRefusedError).reason).toBe(
+        rightsRefusal('shares'),
+      );
+      expect(await readDocuments(contexts.bob)).toEqual([
+        'd-south',
+        'd-south-shared',
+      ]);
+    });
+
+    it('are refused when a session assigns itself a role', async () => {
+      await expect(
+        insertRows(dbOf(contexts.bob), 'roleAssignments', [
+          {
+            id: 'ra-bob-2',
+            principalType: 'user',
+            principalId: 'bob',
+            roleId: 'editor',
+            scopeUnit: 'company',
+          },
+        ]),
+      ).rejects.toThrow(rightsRefusal('roleAssignments'));
+      expect(await readDocuments(contexts.bob)).toHaveLength(2);
+    });
+
+    it('are refused for every table and its insert history', async () => {
+      const tables = Object.values(accessTableKeys).flatMap((k) => [
+        k,
+        historyKey(k),
+      ]);
+      for (const table of tables) {
+        await expect(
+          writeRows(contexts.dan, table, [{ id: 'x' }]),
+        ).rejects.toThrow(rightsRefusal(table));
+      }
+    });
+
+    it('are refused without a subject too', async () => {
+      await expect(writeRows({}, 'memberships', [{ id: 'x' }])).rejects.toThrow(
+        rightsRefusal('memberships'),
+      );
+    });
+
+    it('follow the replaced table keys', async () => {
+      access.detach();
+      access = attach({ tableKeys: { shares: 'releases' } });
+      await expect(
+        writeRows(contexts.ada, 'releases', [{ id: 'x' }]),
+      ).rejects.toThrow(rightsRefusal('releases'));
+      await writeRows(contexts.ada, 'shares', [{ id: 'x' }]);
+    });
+
+    it('pass for a trusted context', async () => {
+      await insertRows(db, 'shares', [
+        {
+          id: 's-bob',
+          objectType: 'document',
+          objectId: 'd-north',
+          principalType: 'user',
+          principalId: 'bob',
+          access: 'read',
+          mode: 'link',
+        },
+      ]);
+      expect(await readDocuments(contexts.bob)).toContain('d-north');
+    });
+
+    it('may be read by a session', async () => {
+      const read = await db
+        .ioFor(contexts.bob as never)
+        .readRows({ table: 'shares', where: {} });
+      expect(ids(read, 'shares')).toEqual(['s-1']);
     });
   });
 

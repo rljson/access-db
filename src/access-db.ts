@@ -73,7 +73,11 @@ export interface AccessDbOptions {
    */
   readonly io: Io;
 
-  /** The protected tables by their keys. Other tables are not checked. */
+  /**
+   * The protected tables by their keys. Other tables are not checked,
+   * except the rights tables and the org tables: only a trusted context
+   * writes them.
+   */
   readonly tables: Readonly<Record<string, ProtectedTable>>;
 
   /** The Owner Unit of the rows of the protected tables, if all share one */
@@ -87,7 +91,8 @@ export interface AccessDbOptions {
 
   /**
    * Returns true for a context whose reads and writes are not checked, e.g.
-   * the setup that writes the first rights. Default: none.
+   * the setup that writes the first rights. Only such a context writes the
+   * rights tables and the org tables. Default: none.
    */
   readonly isTrusted?: (context: DbEventContext) => boolean;
 
@@ -122,6 +127,10 @@ export interface AccessDbOptions {
  * - **Writes** to a protected table are refused with the reason of `can()`
  *   as soon as the subject may not write one of the objects
  *   (`<objectType>.write`).
+ * - **Writes** to the rights tables and the org tables, their insert
+ *   histories included, are refused unless `isTrusted` passes the context:
+ *   a subject never writes itself a role, a Role Assignment, a release or
+ *   a membership. Reading them stays open.
  * - The subject comes from the context of the read or write, see
  *   {@link SubjectOf}. Without a subject the read or write is refused.
  * - The rights data and the organization are read from their tables once
@@ -145,6 +154,8 @@ export class AccessDb {
       k,
       historyKey(k),
     ]);
+
+    this._accessTables = new Set(watched);
 
     this._removers = [
       this.events.beforeRead((e) => this._beforeRead(e), { name, priority }),
@@ -251,6 +262,7 @@ export class AccessDb {
   private readonly _keys: AccessTableKeys;
   private readonly _subjectOf: SubjectOf;
   private readonly _removers: (() => void)[];
+  private readonly _accessTables: ReadonlySet<string>;
   private _version = 0;
   private _current?: {
     readonly version: number;
@@ -283,6 +295,15 @@ export class AccessDb {
 
     // Creating a table writes no rows
     if (event.operation !== 'write') return;
+
+    const accessTable = event.tables.find((t) => this._accessTables.has(t));
+    if (accessTable !== undefined) {
+      return {
+        refuse:
+          `table ${accessTable}: only a trusted context writes the rights ` +
+          'and the organization',
+      };
+    }
 
     const data = event.data as unknown as Record<string, { _data: Json[] }>;
     const writes = event.tables.flatMap((table) => {
