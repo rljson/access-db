@@ -13,7 +13,7 @@ importers:
   .:
     dependencies:
       '@rljson/access-control':
-        specifier: link:.gg/ts_links/@rljson/access-control
+        specifier: link:.gg\ts_links\@rljson\access-control
         version: link:.gg/ts_links/@rljson/access-control
       '@rljson/db':
         specifier: 0.3.1
@@ -28,7 +28,7 @@ importers:
         specifier: 0.0.23
         version: 0.0.23
       '@rljson/org':
-        specifier: link:.gg/ts_links/@rljson/org
+        specifier: link:.gg\ts_links\@rljson\org
         version: link:.gg/ts_links/@rljson/org
       '@rljson/rljson':
         specifier: 0.0.92
