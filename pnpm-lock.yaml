@@ -5,6 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
+  '@rljson/org': link:./.gg/ts_links/@rljson/org
   '@rljson/access-control': link:./.gg/ts_links/@rljson/access-control
 
 importers:
@@ -12,7 +13,7 @@ importers:
   .:
     dependencies:
       '@rljson/access-control':
-        specifier: link:.gg\ts_links\@rljson\access-control
+        specifier: link:.gg/ts_links/@rljson/access-control
         version: link:.gg/ts_links/@rljson/access-control
       '@rljson/db':
         specifier: 0.3.1
@@ -27,8 +28,8 @@ importers:
         specifier: 0.0.23
         version: 0.0.23
       '@rljson/org':
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: link:.gg/ts_links/@rljson/org
+        version: link:.gg/ts_links/@rljson/org
       '@rljson/rljson':
         specifier: 0.0.92
         version: 0.0.92
@@ -245,10 +246,6 @@ packages:
   '@rljson/json@0.0.23':
     resolution: {integrity: sha512-ViYo8zx0z/SomjpS2f+xK+tS7HTwZI1HzRarHpXO3spVjpaF+GKCa7HgDXoV/Wc+zsliDzo8wz7S5NFb0yZaow==}
     engines: {node: '>=22.14.0'}
-
-  '@rljson/org@0.1.0':
-    resolution: {integrity: sha512-7R48FpMpoMq9lzHidFa+fl8lmJuu21spHHBkFocjyMVpdPtq5IO8W2985dJKkoEqMqTF5wnMLeYT3YOMjzfUQA==}
-    engines: {node: '>=22'}
 
   '@rljson/rljson@0.0.92':
     resolution: {integrity: sha512-Blg/40E3jQl4fg8n9V/6rj17+SnyCjdpd/Z2OkDe1qcMxL7HEoHg09q9EoL+WlkGImGFm4gzDsWteMdr790EEQ==}
@@ -1319,10 +1316,6 @@ snapshots:
   '@rljson/is-ready@0.0.22': {}
 
   '@rljson/json@0.0.23': {}
-
-  '@rljson/org@0.1.0':
-    dependencies:
-      '@rljson/access-control': link:.gg/ts_links/@rljson/access-control
 
   '@rljson/rljson@0.0.92':
     dependencies:
