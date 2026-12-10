@@ -356,7 +356,8 @@ export class AccessDb {
     if (trustedOnly) {
       return (
         `table ${trustedOnly.table}: only a trusted context writes the ` +
-        'roles, the Units, the sharing partners, the acceptances and the users'
+        'roles, the Units, the Unit infos, the sharing partners, the ' +
+        'acceptances and the users'
       );
     }
 
@@ -374,7 +375,7 @@ export class AccessDb {
           can: (action, object) => can(subject, action, object, ctx),
           storedRows: (t, column, values) =>
             this._storedRows(t, column, values),
-          ownerUnitOf: (type, id) => this._ownerUnitOfObject(type, id),
+          ownerUnitsOf: (type, id) => this._ownerUnitsOfObject(type, id),
         },
         name as Parameters<typeof checkRightsWrite>[1],
         history,
@@ -450,13 +451,15 @@ export class AccessDb {
 
   // ...........................................................................
   /**
-   * The Owner Unit of a stored object of a protected table, looked up by
-   * its `id`, else by its hash. Tables of parts are not searched.
+   * The Owner Units of all stored objects of a type that `can()` names by an
+   * ID: rows whose `id` is the ID, and rows without `id` whose hash is the
+   * ID, in every protected table of the type. Tables of parts are not
+   * searched.
    */
-  private async _ownerUnitOfObject(
+  private async _ownerUnitsOfObject(
     objectType: string,
     objectId: string,
-  ): Promise<{ ownerUnit: string } | { refuse: string }> {
+  ): Promise<{ ownerUnits: string[] } | { refuse: string }> {
     const tables = Object.entries(this._options.tables).filter(
       ([, spec]) => spec.objectType === objectType && !spec.objectIdOf,
     );
@@ -466,19 +469,38 @@ export class AccessDb {
       };
     }
 
+    const withId = await this._tablesWithId();
+    const ownerUnits = new Set<string | undefined>();
     for (const [table, spec] of tables) {
-      let rows = await this._storedRows(table, 'id', [objectId]);
-      if (rows.length === 0) {
-        rows = await this._storedRows(table, '_hash', [objectId]);
+      const byId = withId.has(table)
+        ? await this._storedRows(table, 'id', [objectId])
+        : [];
+      const byHash = (
+        await this._storedRows(table, '_hash', [objectId])
+      ).filter((row) => typeof row.id !== 'string');
+      for (const row of [...byId, ...byHash]) {
+        ownerUnits.add(spec.ownerUnitOf?.(row) ?? this._options.ownerUnit);
       }
-      if (rows.length === 0) continue;
-
-      const ownerUnit = spec.ownerUnitOf?.(rows[0]) ?? this._options.ownerUnit;
-      return ownerUnit === undefined
-        ? { refuse: `${objectType} ${objectId} names no Owner Unit` }
-        : { ownerUnit };
     }
-    return { refuse: `${objectType} ${objectId} is unknown` };
+
+    if (ownerUnits.size === 0) {
+      return { refuse: `${objectType} ${objectId} is unknown` };
+    }
+    if (ownerUnits.has(undefined)) {
+      return { refuse: `${objectType} ${objectId} names no Owner Unit` };
+    }
+    return { ownerUnits: [...ownerUnits] as string[] };
+  }
+
+  // ...........................................................................
+  /** The keys of the tables that have a column `id` */
+  private async _tablesWithId(): Promise<Set<string>> {
+    const cfgs = await this.io.rawTableCfgs();
+    return new Set(
+      cfgs
+        .filter((cfg) => cfg.columns.some((c) => c.key === 'id'))
+        .map((cfg) => cfg.key),
+    );
   }
 
   // ...........................................................................

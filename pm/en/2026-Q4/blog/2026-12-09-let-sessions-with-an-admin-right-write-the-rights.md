@@ -38,8 +38,12 @@ found in the LICENSE file in the root of this package.
 | `memberships` | `membership.admin` on the Unit of the container; the roles assigned to the Unit or group grant nothing beyond the role of the session |
 | `shares` | `<objectType>.share` on the released object; a new release also `Org.mayShare()` from its Owner Unit to a Unit of the receiver |
 
-- A released object is looked up by `id`, else by hash, in the protected
-  tables of its type; its Owner Unit comes from `ownerUnitOf()`
+- A release opens every object of its type and ID, so the check looks up
+  all of them: rows whose `id` is the ID and rows without `id` whose hash
+  is the ID, in every protected table of the type. The session needs the
+  right to share, and `mayShare()`, for the Owner Unit of each. Otherwise a
+  row of its own with the ID of a foreign object would lend that object
+  its Owner Unit
 - A change of a row checks every stored version with the same `id` too, so
   nobody pulls an assignment out of a Scope they do not administer
 - A withdrawal (`revoked: true`) needs the same right as the grant; a

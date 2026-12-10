@@ -145,6 +145,8 @@ document d-2: role editor holds document.write, but no Scope contains the Owner 
   all of them unchecked
 - A release to a user needs `mayShare()` for at least one Unit the user is
   a member of
+- A release of an object that is no longer stored cannot be checked, so
+  only a trusted context withdraws it
 - Writes are checked with the verb `write`; creating a table
   (`createOrExtendTable`) is not checked
 - The Owner Unit of an object never changes; a write that names another
@@ -199,7 +201,7 @@ whose Owner Unit is the Unit of the row:
 | `roleAssignments` | `roleAssignment.admin` on `scopeUnit`; the role grants nothing beyond the role of the session |
 | `groups` | `group.admin` on `unit` |
 | `memberships` | `membership.admin` on the container Unit (the Unit, or the Unit of the group); the roles assigned to the container grant nothing beyond the role of the session |
-| `shares` | `<objectType>.share` on the released object, found by `id` or hash in a protected table of that type; a new release also needs `Org.mayShare()` from its Owner Unit to the Unit of the receiver (a Unit, the Unit of a group, one of the Units of a user) |
+| `shares` | `<objectType>.share` on every object the release opens; a new release also needs `Org.mayShare()` from the Owner Unit of each of them to the Unit of the receiver (a Unit, the Unit of a group, one of the Units of a user) |
 
 A right without a condition covers the same right with `creator` or
 `sameGroup` (`rightsBeyond()`). Every stored version with the same `id` is
@@ -207,6 +209,12 @@ checked too, so a change needs the right on what it replaces; a withdrawal
 (`revoked: true`) needs the same right as the grant, but no `mayShare()`.
 A row of an insert history is checked like the row it refers to, since it
 makes that row the newest version.
+
+A release opens every object `can()` names by its type and ID: the rows
+whose `id` is the ID and the rows without `id` whose hash is the ID, in all
+protected tables of the type except tables of parts. The check looks them
+all up, so a row of the session that takes the ID of another object does
+not lend that object its Owner Unit.
 
 **Subject.** `subjectFromContext` reads `user` (the short user ID of the
 history context, resolved through the users table) or `userId`, `unit` and

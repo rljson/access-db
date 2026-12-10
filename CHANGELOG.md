@@ -13,6 +13,9 @@
 - A change of a row checks every stored version with the same `id` too; a
   withdrawal (`revoked: true`) needs the same right as the grant; a row of an
   insert history is checked like the row it refers to
+- A release needs the right to share, and for a grant `mayShare()`, for
+  every object it opens: all rows of the type whose `id`, or whose hash if
+  they have no `id`, is the released ID
 - Roles, Units, Unit infos, sharing partners, acceptances and users stay
   written by trusted contexts only
 - `AccessSnapshot` carries `groupUnits` and `roleIdsOf()`

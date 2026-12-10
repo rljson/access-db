@@ -61,11 +61,16 @@ export interface RightsWrites {
     values: readonly string[],
   ) => Promise<Json[]>;
 
-  /** The Owner Unit of a stored object, or why there is none */
-  readonly ownerUnitOf: (
+  /**
+   * The Owner Units of all stored objects that `can()` names by this type and
+   * ID, or why there are none
+   */
+  readonly ownerUnitsOf: (
     objectType: string,
     objectId: string,
-  ) => Promise<{ readonly ownerUnit: string } | { readonly refuse: string }>;
+  ) => Promise<
+    { readonly ownerUnits: readonly string[] } | { readonly refuse: string }
+  >;
 }
 
 // .............................................................................
@@ -224,15 +229,21 @@ const checkShare = async (
 ): Promise<string | undefined> => {
   const objectType = str(row.objectType);
   const objectId = str(row.objectId);
-  const owner = await w.ownerUnitOf(objectType, objectId);
-  if ('refuse' in owner) return `share ${row.id as string}: ${owner.refuse}`;
+  const owners = await w.ownerUnitsOf(objectType, objectId);
+  if ('refuse' in owners) return `share ${row.id as string}: ${owners.refuse}`;
 
-  const decision = w.can(`${objectType}.share`, {
-    type: objectType,
-    id: objectId,
-    ownerUnit: owner.ownerUnit,
-  });
-  if (!decision.allowed) return `${objectType} ${objectId}: ${decision.reason}`;
+  // A release opens every object of this type and ID: the session needs the
+  // right for each of their Owner Units
+  for (const ownerUnit of owners.ownerUnits) {
+    const decision = w.can(`${objectType}.share`, {
+      type: objectType,
+      id: objectId,
+      ownerUnit,
+    });
+    if (!decision.allowed) {
+      return `${objectType} ${objectId}: ${decision.reason}`;
+    }
+  }
   if (!grants) return undefined;
 
   const type = str(row.principalType);
@@ -248,19 +259,34 @@ const checkShare = async (
     return `share ${row.id as string}: the ${type} ${principal} belongs to no known Unit`;
   }
 
+  for (const ownerUnit of owners.ownerUnits) {
+    const reason = shareRefusal(w, row, ownerUnit, toUnits);
+    if (reason) return `share ${row.id as string}: ${reason}`;
+  }
+  return undefined;
+};
+
+// .............................................................................
+/** Why the share rule forbids a release to every Unit, or undefined */
+const shareRefusal = (
+  w: RightsWrites,
+  row: Json,
+  ownerUnit: string,
+  toUnits: readonly string[],
+): string | undefined => {
   let reason = '';
   for (const toUnit of toUnits) {
-    const decision = org.mayShare({
-      ownerUnit: owner.ownerUnit,
+    const decision = w.snapshot.org.mayShare({
+      ownerUnit,
       toUnit,
-      objectType,
+      objectType: str(row.objectType),
       access: row.access as ShareAccess,
       mode: row.mode as ShareMode,
     });
     if (decision.allowed) return undefined;
     reason ||= decision.reason;
   }
-  return `share ${row.id as string}: ${reason}`;
+  return reason;
 };
 
 // .............................................................................

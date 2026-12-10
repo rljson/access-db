@@ -320,7 +320,7 @@ describe('AccessDb', () => {
   describe('writes to the rights tables and the org tables', () => {
     const trustedRefusal = (table: string) =>
       `table ${table}: only a trusted context writes the roles, the Units, ` +
-      'the sharing partners, the acceptances and the users';
+      'the Unit infos, the sharing partners, the acceptances and the users';
 
     const eve = { user: 5, unit: 'north', role: 'admin' };
 
@@ -740,14 +740,80 @@ describe('AccessDb', () => {
         );
       });
 
-      it('find an object by its hash', async () => {
-        const data = await io.readRows({
-          table: 'documents',
-          where: { id: 'd-north' },
+      describe('name objects like can()', () => {
+        const hashOf = async (table: string, where: Record<string, string>) => {
+          const data = await io.readRows({ table, where });
+          return (data[table] as unknown as { _data: Json[] })._data[0]
+            ._hash as string;
+        };
+
+        beforeEach(async () => {
+          access.detach();
+          access = attach({
+            tables: {
+              documents: {
+                objectType: 'document',
+                ownerUnitOf: (r) => r.unit as string,
+              },
+              notes: {
+                objectType: 'document',
+                ownerUnitOf: (r) => r.unit as string,
+              },
+            },
+          });
         });
-        const hash = (data.documents as unknown as { _data: Json[] })._data[0]
-          ._hash as string;
-        await insertRows(dbOf(eve), 'shares', [release('s-h', hash)]);
+
+        it('find an object without ID by its hash', async () => {
+          await insertRows(db, 'notes', [line('n', 'north', 'a note')]);
+          const hash = await hashOf('notes', { unit: 'north' });
+          await insertRows(dbOf(eve), 'shares', [release('s-h', hash)]);
+        });
+
+        it('do not find an object with ID by its hash', async () => {
+          const hash = await hashOf('documents', { id: 'd-north' });
+          await expect(
+            insertRows(dbOf(eve), 'shares', [release('s-h', hash)]),
+          ).rejects.toThrow(`share s-h: document ${hash} is unknown`);
+        });
+
+        it('need the right for every object of the same ID', async () => {
+          // A row with ID in north takes the name of an object in another table
+          await insertRows(db, 'notes', [line('n', 'south', 'a note')]);
+          const note = await hashOf('notes', { unit: 'south' });
+          await insertRows(dbOf(eve), 'documents', [
+            { id: note, title: 'decoy', unit: 'north' },
+          ]);
+          await expect(
+            insertRows(dbOf(eve), 'shares', [release('s-n', note)]),
+          ).rejects.toThrow(`document ${note}:`);
+
+          // ... or of an object without ID in the same table
+          await insertRows(db, 'documents', [
+            { title: 'south', unit: 'south' },
+          ]);
+          const doc = await hashOf('documents', { title: 'south' });
+          await insertRows(dbOf(eve), 'documents', [
+            { id: doc, title: 'decoy', unit: 'north' },
+          ]);
+          await expect(
+            insertRows(dbOf(eve), 'shares', [release('s-d', doc)]),
+          ).rejects.toThrow(`document ${doc}:`);
+        });
+
+        it('check the share rule for every object of the same ID', async () => {
+          await insertRows(db, 'documents', [{ id: 'd-both', unit: 'north' }]);
+          await insertRows(db, 'documents', [
+            { id: 'd-both', unit: 'north-1' },
+          ]);
+          await expect(
+            insertRows(dbOf(eve), 'shares', [
+              release('s-b', 'd-both', {
+                principalType: 'unit',
+                principalId: 'north',
+              }),
+            ]),
+          ).rejects.toThrow('share s-b: sharing document');
+        });
       });
 
       it('are refused for an object without an Owner Unit', async () => {
