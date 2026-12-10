@@ -1,6 +1,6 @@
 {
   "name": "@rljson/access-db",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Hooks the access check of @rljson/access-control into the event model of @rljson/db",
   "homepage": "https://github.com/rljson/access-db",
   "bugs": "https://github.com/rljson/access-db/issues",
@@ -50,12 +50,12 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@rljson/access-control": "0.1.1",
+    "@rljson/access-control": "0.2.0",
     "@rljson/db": "0.3.1",
     "@rljson/hash": "0.0.22",
     "@rljson/io": "0.0.92",
     "@rljson/json": "0.0.23",
-    "@rljson/org": "0.1.0",
+    "@rljson/org": "0.1.1",
     "@rljson/rljson": "0.0.92"
   }
 }

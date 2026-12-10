@@ -6,6 +6,8 @@
 
 import {
   AccessData,
+  type PrincipalType,
+  principalKey,
   type RoleAssignmentRow,
   type RoleRow,
   type ShareRow,
@@ -38,6 +40,16 @@ export interface AccessSnapshot {
 
   /** The user ID of every short user ID */
   readonly userIds: ReadonlyMap<number, string>;
+
+  /** The Unit of every group */
+  readonly groupUnits: ReadonlyMap<string, string>;
+
+  /**
+   * The roles assigned to a Principal, not withdrawn
+   * @param type - The kind of Principal
+   * @param id - The ID of the Principal
+   */
+  roleIdsOf(type: PrincipalType, id: string): readonly string[];
 
   /** The ref of the rows read: a hash over the hashes of all tables read */
   readonly ref: string;
@@ -103,10 +115,19 @@ export const readAccessSnapshot = async (
     sharingAcceptances,
   });
 
+  const assigned = new Map<string, string[]>();
+  for (const row of lastPerId(roleAssignments)) {
+    if (row.revoked) continue;
+    const key = principalKey(row.principalType, row.principalId);
+    assigned.set(key, [...(assigned.get(key) ?? []), row.roleId]);
+  }
+
   return {
     data: new AccessData({ roles, roleAssignments, shares }),
     org,
     userIds: new Map(users.map((u) => [u.shortId, u.id])),
+    groupUnits: new Map(lastPerId(groups).map((g) => [g.id, g.unit])),
+    roleIdsOf: (type, id) => assigned.get(principalKey(type, id)) ?? [],
     ref: hsh<Json>({ tables: hashes }, { updateExistingHashes: true })
       ._hash as string,
     issues: [...issues, ...org.issues],
@@ -136,6 +157,12 @@ interface _Table {
   readonly rows: Json[];
   readonly hash: string;
 }
+
+// .............................................................................
+/** The last row of every ID, rows passed oldest first */
+const lastPerId = <T extends { readonly id: string }>(
+  rows: readonly T[],
+): T[] => [...new Map(rows.map((r) => [r.id, r])).values()];
 
 // .............................................................................
 const readTable = async (io: Io, key: string): Promise<_Table> => {

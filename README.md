@@ -137,11 +137,16 @@ document d-2: role editor holds document.write, but no Scope contains the Owner 
 
 - Only the protected tables named in the options are checked; every other
   table passes, also the insert history of a protected table
-- The rights tables and the org tables, their insert histories included,
-  are written only by a context `isTrusted` passes, e.g. a sync service;
-  every other write to them is refused, so a subject never grants itself
-  rights. Sessions read them unchecked. Writes by a subject that holds an
-  admin right for the Scope are not supported yet
+- Roles, Units, Unit infos, sharing partners, acceptances and users, their
+  insert histories included, are written only by a context `isTrusted`
+  passes, e.g. a sync service. Role Assignments, groups, memberships and
+  releases are written by a session whose subject holds the admin right or
+  the right to share (see [Rights writes](#rights-writes)). Sessions read
+  all of them unchecked
+- A release to a user needs `mayShare()` for at least one Unit the user is
+  a member of
+- A release of an object that is no longer stored cannot be checked, so
+  only a trusted context withdraws it
 - Writes are checked with the verb `write`; creating a table
   (`createOrExtendTable`) is not checked
 - The Owner Unit of an object never changes; a write that names another
@@ -172,7 +177,7 @@ document d-2: role editor holds document.write, but no Scope contains the Owner 
 | Event | What happens |
 | --- | --- |
 | before read | trusted context: pass; table not protected: pass; else build the subject and return a filter that keeps a row when `can(subject, '<objectType>.read', object)` allows it |
-| before write | trusted context: pass; a rights table, an org table or their insert history written: refuse with `table <key>: only a trusted context writes the rights and the organization`; no protected table written: pass; else refuse with `<objectType> <id>: <reason>` at the first object `can(subject, '<objectType>.write', object)` refuses |
+| before write | trusted context: pass; roles, Units, Unit infos, sharing partners, acceptances, users or their insert history written: refuse with `table <key>: only a trusted context writes the roles, …`; Role Assignments, groups, memberships, releases or their insert history written: refuse at the first row the [rights writes](#rights-writes) refuse; no protected table written: pass; else refuse with `<objectType> <id>: <reason>` at the first object `can(subject, '<objectType>.write', object)` refuses |
 | after write | a write to a rights table, an org table or their insert history marks the rights data as outdated |
 
 **Objects.** A `ProtectedTable` names the object type of its rows. The
@@ -186,6 +191,30 @@ at the parent.
 the stored rows of the written IDs are looked up, and a version that names
 another Owner Unit than the stored one is refused. Tables that name a
 parent in `objectIdOf` are not checked for this.
+
+**Rights writes.** A session writes these rights tables and org tables
+when its subject may; the action is checked with `can()` on an object
+whose Owner Unit is the Unit of the row:
+
+| Table | Needs |
+| --- | --- |
+| `roleAssignments` | `roleAssignment.admin` on `scopeUnit`; the role grants nothing beyond the role of the session |
+| `groups` | `group.admin` on `unit` |
+| `memberships` | `membership.admin` on the container Unit (the Unit, or the Unit of the group); the roles assigned to the container grant nothing beyond the role of the session |
+| `shares` | `<objectType>.share` on every object the release opens; a new release also needs `Org.mayShare()` from the Owner Unit of each of them to the Unit of the receiver (a Unit, the Unit of a group, one of the Units of a user) |
+
+A right without a condition covers the same right with `creator` or
+`sameGroup` (`rightsBeyond()`). Every stored version with the same `id` is
+checked too, so a change needs the right on what it replaces; a withdrawal
+(`revoked: true`) needs the same right as the grant, but no `mayShare()`.
+A row of an insert history is checked like the row it refers to, since it
+makes that row the newest version.
+
+A release opens every object `can()` names by its type and ID: the rows
+whose `id` is the ID and the rows without `id` whose hash is the ID, in all
+protected tables of the type except tables of parts. The check looks them
+all up, so a row of the session that takes the ID of another object does
+not lend that object its Owner Unit.
 
 **Subject.** `subjectFromContext` reads `user` (the short user ID of the
 history context, resolved through the users table) or `userId`, `unit` and
@@ -210,7 +239,7 @@ decision notes.
 | `ProtectedTable` | `objectType`, `objectIdOf`, `ownerUnitOf` of a protected table |
 | `subjectFromContext`, `SubjectOf` | the default subject of a context, and the type of a replacement |
 | `accessTableCfgs`, `accessTableKeys`, `tableKeys`, `AccessTableKeys` | the table configs and keys of the rights and org tables |
-| `readAccessSnapshot`, `AccessSnapshot`, `historyKey`, `refColumn` | reads the rights data; the insert history table and its ref column of a table |
+| `readAccessSnapshot`, `AccessSnapshot`, `historyKey`, `refColumn` | reads the rights data, the Unit of every group and the roles of every Principal; the insert history table and its ref column of a table |
 | `unitTreeNodes` | the tree nodes of Units for `Db.insertTrees()` |
 
 ### Performance
