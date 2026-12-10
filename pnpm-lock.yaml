@@ -4,17 +4,13 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-overrides:
-  '@rljson/org': link:./.gg/ts_links/@rljson/org
-  '@rljson/access-control': link:./.gg/ts_links/@rljson/access-control
-
 importers:
 
   .:
     dependencies:
       '@rljson/access-control':
-        specifier: link:.gg\ts_links\@rljson\access-control
-        version: link:.gg/ts_links/@rljson/access-control
+        specifier: 0.2.0
+        version: 0.2.0
       '@rljson/db':
         specifier: 0.3.1
         version: 0.3.1
@@ -28,8 +24,8 @@ importers:
         specifier: 0.0.23
         version: 0.0.23
       '@rljson/org':
-        specifier: link:.gg\ts_links\@rljson\org
-        version: link:.gg/ts_links/@rljson/org
+        specifier: 0.1.1
+        version: 0.1.1
       '@rljson/rljson':
         specifier: 0.0.92
         version: 0.0.92
@@ -223,6 +219,10 @@ packages:
   '@oxc-project/types@0.161.0':
     resolution: {integrity: sha512-9vJdwWhmlmA/bqykS4fdREI7aDvCjoYucXAB8ARsIZWFLx/1NeNXhTPgQab6ZuDp99exJXBlY1mY/oJf7rXYqg==}
 
+  '@rljson/access-control@0.2.0':
+    resolution: {integrity: sha512-N+x6v30vYXKAadauXkGmg/wgn/OF6tYuKuBcrT+fiuH6Cmcwz+OhsMeUwxDm1uqKwFYEj5CcsS8iWcrBzGp+sA==}
+    engines: {node: '>=22'}
+
   '@rljson/db@0.3.1':
     resolution: {integrity: sha512-hgRR8J4PLFm5VMNCrmUe3RX9ZM0jZT5QYgGIbOKQaAPDXFxmFsPAWAYQN8s9hysSXj3pgEJ3pQ1aCN2scCqaMg==}
     engines: {node: '>=22.14.0'}
@@ -246,6 +246,10 @@ packages:
   '@rljson/json@0.0.23':
     resolution: {integrity: sha512-ViYo8zx0z/SomjpS2f+xK+tS7HTwZI1HzRarHpXO3spVjpaF+GKCa7HgDXoV/Wc+zsliDzo8wz7S5NFb0yZaow==}
     engines: {node: '>=22.14.0'}
+
+  '@rljson/org@0.1.1':
+    resolution: {integrity: sha512-15dq3m+TxPnCt4EaKAk4sntFWHwMlleTn5iLpNTFWrO2tKfv3TEWfSbmkS4JuddezLQ5M038PLH+TrmoFBmUiQ==}
+    engines: {node: '>=22'}
 
   '@rljson/rljson@0.0.92':
     resolution: {integrity: sha512-Blg/40E3jQl4fg8n9V/6rj17+SnyCjdpd/Z2OkDe1qcMxL7HEoHg09q9EoL+WlkGImGFm4gzDsWteMdr790EEQ==}
@@ -1280,6 +1284,8 @@ snapshots:
 
   '@oxc-project/types@0.161.0': {}
 
+  '@rljson/access-control@0.2.0': {}
+
   '@rljson/db@0.3.1':
     dependencies:
       '@rljson/hash': 0.0.22
@@ -1316,6 +1322,10 @@ snapshots:
   '@rljson/is-ready@0.0.22': {}
 
   '@rljson/json@0.0.23': {}
+
+  '@rljson/org@0.1.1':
+    dependencies:
+      '@rljson/access-control': 0.2.0
 
   '@rljson/rljson@0.0.92':
     dependencies:
