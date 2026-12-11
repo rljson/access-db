@@ -174,6 +174,7 @@ export const accessTableCfgs = (
       column('toUnit', 'string', 'To Unit'),
       column('toSelector', 'json', 'To Selector'),
       ...releaseColumns,
+      column('standing', 'boolean', 'Standing Release'),
       revokedColumn,
     ]),
     headTable(k.sharingAcceptances, [
