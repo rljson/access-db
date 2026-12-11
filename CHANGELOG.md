@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the column `standing` to the table of sharing partner entries: `false`
+  makes an entry only the permission to share, so it opens no object by
+  itself
+
 - A session writes Role Assignments, groups, memberships and releases,
   their insert histories included, when its subject may:
   `roleAssignment.admin`, `group.admin` or `membership.admin` on the Unit
