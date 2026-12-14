@@ -57,6 +57,31 @@ describe('readAccessSnapshot', () => {
     expect(can(ada, 'document.write', doc, ctx).allowed).toBe(true);
   });
 
+  it('keeps the flag of a sharing partner entry that only permits sharing', async () => {
+    const { io, db } = await createWorld({ empty: true });
+    await insertUnits(db, companyUnits);
+    const entry = {
+      id: 'sp',
+      fromUnit: 'north',
+      toUnit: 'south',
+      objectType: 'document',
+      access: 'read',
+      mode: 'link',
+    };
+    await insertRows(db, 'sharingPartners', [entry]);
+    const standing = await readAccessSnapshot(io);
+    expect(standing.org.unitRelease('north', 'south', 'document')).toEqual({
+      mode: 'link',
+      access: 'read',
+    });
+
+    await insertRows(db, 'sharingPartners', [{ ...entry, standing: false }]);
+    const permitted = await readAccessSnapshot(io);
+    expect(permitted.org.unitRelease('north', 'south', 'document')).toBe(
+      undefined,
+    );
+  });
+
   it('reads missing tables as empty', async () => {
     const io = new IoMem();
     await io.init();
