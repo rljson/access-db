@@ -5,7 +5,7 @@
       "name": "base",
       "package": "helix",
       "ecosystem": null,
-      "resolvedVersion": "1.15.2",
+      "resolvedVersion": "1.18.0",
       "via": null,
       "hash": "0x6883da335b415f9d"
     },
@@ -13,73 +13,73 @@
       "name": "dna-readme",
       "package": "@ggdna/dna-readme",
       "ecosystem": "node",
-      "resolvedVersion": "0.5.0",
+      "resolvedVersion": "0.5.1",
       "via": "dna-rljson",
-      "hash": "0xfb507a8f6df4e668"
+      "hash": "0xc51da9e806fde815"
     },
     {
       "name": "dna-guides",
       "package": "@ggdna/dna-guides",
       "ecosystem": "node",
-      "resolvedVersion": "0.4.0",
+      "resolvedVersion": "0.4.1",
       "via": "dna-rljson",
-      "hash": "0xe7278eb369ec123e"
+      "hash": "0x85b11e5abdc8038e"
     },
     {
       "name": "dna-translate",
       "package": "@ggdna/dna-translate",
       "ecosystem": "node",
-      "resolvedVersion": "0.6.0",
+      "resolvedVersion": "0.6.1",
       "via": "dna-rljson",
-      "hash": "0x5f5ce89a81e1d577"
+      "hash": "0x1f214415657baf6c"
     },
     {
       "name": "dna-index",
       "package": "@ggdna/dna-index",
       "ecosystem": "node",
-      "resolvedVersion": "0.4.0",
+      "resolvedVersion": "0.4.1",
       "via": "dna-rljson",
-      "hash": "0x532ce1a52531ab4e"
+      "hash": "0x13514d2ac1abd155"
     },
     {
       "name": "dna-blog",
       "package": "@ggdna/dna-blog",
       "ecosystem": "node",
-      "resolvedVersion": "0.6.0",
+      "resolvedVersion": "0.6.1",
       "via": "dna-rljson",
-      "hash": "0xc345e17cd58e47f9"
+      "hash": "0x83384df331143de2"
     },
     {
       "name": "dna-install",
       "package": "@ggdna/dna-install",
       "ecosystem": "node",
-      "resolvedVersion": "0.5.0",
+      "resolvedVersion": "0.5.1",
       "via": "dna-rljson",
-      "hash": "0x3c900ab652461666"
+      "hash": "0x5e069a5f866207d6"
     },
     {
       "name": "dna-clean-code",
       "package": "@ggdna/dna-clean-code",
       "ecosystem": "node",
-      "resolvedVersion": "0.6.2",
+      "resolvedVersion": "0.6.3",
       "via": "dna-rljson",
-      "hash": "0xca1034aa583ac3fe"
+      "hash": "0xa886a4438c1ed24e"
     },
     {
       "name": "dna-github",
       "package": "@ggdna/dna-github",
       "ecosystem": "node",
-      "resolvedVersion": "0.3.0",
+      "resolvedVersion": "0.3.1",
       "via": "dna-gg",
-      "hash": "0x22444a547c485b79"
+      "hash": "0x713461ee71e5ce9d"
     },
     {
       "name": "dna-gg",
       "package": "@ggdna/dna-gg",
       "ecosystem": "node",
-      "resolvedVersion": "2.1.0",
+      "resolvedVersion": "2.4.2",
       "via": "dna-rljson",
-      "hash": "0x8c664a4f79d53ae8"
+      "hash": "0x054b77e42046a2bb"
     },
     {
       "name": "dna-rljson",
@@ -100,10 +100,13 @@
   ],
   "claude": {
     "claudeMdInclude": null,
-    "claudeMdFromDna": true
+    "claudeMdFromDna": true,
+    "blockHash": "0xfaf2b52d19d960be"
   },
-  "baseVersion": "1.15.2",
+  "baseVersion": "1.18.0",
   "baseHash": "0x6883da335b415f9d",
+  "configHash": "0x4ccc367513307b57",
+  "gitignoreHash": "0xac68325931b0e010",
   "instances": [
     {
       "path": ".claude/CLAUDE_dna_gg.md",
@@ -135,11 +138,11 @@
     },
     {
       "path": ".claude/skills/gg-publish/SKILL.md",
-      "hash": "0x74f377eecaeed44f"
+      "hash": "0xf6b2928d0932570e"
     },
     {
       "path": ".claude/skills/gg-push/SKILL.md",
-      "hash": "0xe9bf8d2d00371cf3"
+      "hash": "0xb1f45bf0193a142c"
     },
     {
       "path": ".claude/skills/gg-review-architecture/SKILL.md",
@@ -147,7 +150,7 @@
     },
     {
       "path": ".claude/skills/gg-review/SKILL.md",
-      "hash": "0x638bf80cb59c76b7"
+      "hash": "0x7a63025ca8e28917"
     },
     {
       "path": ".claude/skills/gg-ticket/SKILL.md",
@@ -155,7 +158,7 @@
     },
     {
       "path": ".claude/skills/gg/SKILL.md",
-      "hash": "0xffa2271d6c2931cb"
+      "hash": "0xaf1254293a825e33"
     },
     {
       "path": ".claude/skills/guide/SKILL.md",
@@ -195,7 +198,7 @@
     },
     {
       "path": ".pubignore",
-      "hash": "0x2ab6461d1a94557a"
+      "hash": "0xf83607fdd13e88dc"
     },
     {
       "path": "doc/de/guides/architecture-guide.md",
@@ -235,7 +238,7 @@
     },
     {
       "path": "doc/de/guides/for-ai/ai-dev-guide.md",
-      "hash": "0xceb6567322b2b035"
+      "hash": "0xcce16b6f4046b355"
     },
     {
       "path": "doc/de/guides/for-ai/ai-review-guide.md",
@@ -383,7 +386,7 @@
     },
     {
       "path": "doc/en/guides/for-ai/ai-dev-guide.md",
-      "hash": "0x2222886453f8a47e"
+      "hash": "0x277d7aa7680da9c6"
     },
     {
       "path": "doc/en/guides/for-ai/ai-review-guide.md",
@@ -535,7 +538,7 @@
     },
     {
       "path": "doc/fa/guides/for-ai/ai-dev-guide.md",
-      "hash": "0x73687c378e3b9bbc"
+      "hash": "0xd85863cb6861ab6a"
     },
     {
       "path": "doc/fa/guides/for-ai/ai-review-guide.md",
